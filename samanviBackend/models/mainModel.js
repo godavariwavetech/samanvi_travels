@@ -439,6 +439,29 @@ function approveSel(alias) { return approveCol.present ? alias + '.can_approve' 
       });
     }
   });
+  // One-time payables repair (2026-12-04). Two driver payables kept the share
+  // of a payment voucher that was deleted while a later voucher also paid the
+  // row (fixed in unsettlePayablesRowsMdl). Every statement is guarded on the
+  // exact wrong values, so it changes nothing once applied, or on any other DB.
+  //   T261125009 Shaik NabiShareef 2050: V261204085 + V261204086 both deleted -> 2050 due
+  //   T261127020 Pithani Raju 1600: V261204081 (150) deleted; 083+084 = 1450 paid -> 150 due
+  sqldb.query(`
+    INSERT INTO payables_payment_history (source_table, source_id, c_number, payment, balance_after, action, created_by_id, created_by_name)
+      SELECT 'expensive_details', 3343, 'V261204085', 1600, 2050, 'reversed', '909', 'DSP'
+      FROM expensive_details WHERE id = 3343 AND c_number = 'T261125009' AND amount = 2050 AND payment = 1600 AND balance = 450;
+    UPDATE expensive_details SET payment = 0, balance = amount, isedited = 0, payablesremarks = NULL
+      WHERE id = 3343 AND c_number = 'T261125009' AND amount = 2050 AND payment = 1600 AND balance = 450;
+    DELETE FROM payables_settled_links WHERE source_table = 'expensive_details' AND source_id = 3343 AND c_number = 'V261204085';
+    INSERT INTO payables_payment_history (source_table, source_id, c_number, payment, balance_after, action, created_by_id, created_by_name)
+      SELECT 'expensive_details', 3671, 'V261204081', 150, 150, 'reversed', '909', 'DSP'
+      FROM expensive_details WHERE id = 3671 AND c_number = 'T261127020' AND amount = 1600 AND payment = 1600 AND balance = 0;
+    UPDATE expensive_details SET payment = 1450, balance = 150, isedited = 1
+      WHERE id = 3671 AND c_number = 'T261127020' AND amount = 1600 AND payment = 1600 AND balance = 0;
+  `, function (err, r) {
+    if (err) return console.log('[DB] payables repair 2026-12-04:', err.message);
+    const changed = (r || []).reduce(function (s, x) { return s + ((x && x.affectedRows) || 0); }, 0);
+    if (changed) console.log('[DB] payables repair 2026-12-04: ' + changed + ' rows changed');
+  });
   // Trip Creation Bus/Van toggle — bulkCreateTripsMdl writes vehicle_type/line_code
   // for every row plus hirer_name/booking_amount for Van rows; these were never
   // added to this auto-migration file when that feature landed.
