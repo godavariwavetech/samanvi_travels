@@ -13708,23 +13708,93 @@ exports.payablesledgerupdate = function (data, settledByCNumber, callback) {
 // getpayablessettledrowsMdl (which needs it to show the edit screen the
 // amount actually available to THIS voucher — not the row's full original
 // amount, which may include other still-valid vouchers' shares).
-function computeRestoreState(sourceTable, sourceId, c_number, cb) {
-  const histQry = `SELECT c_number, balance_after, action FROM payables_payment_history
+//
+// The row's balance is rebuilt from the shares of every voucher that still
+// holds a settlement on it, not from "the event just before this voucher".
+// Each 'settled' event's share is the drop in balance it caused (previous
+// balance_after, or the row amount for the first event, minus its own
+// balance_after). A voucher stops counting once it has a later 'reversed'
+// event, or once it is deleted (no live mainvoucher_t row left). That way
+// deleting an OLDER voucher of a chain (A pays 1600, B pays the last 450,
+// A is deleted) gives back A's 1600 even though B is the row's latest
+// settler — the old walk only ever found rows through their latest settler,
+// so A's share was silently kept (T261125009, Dec 2026).
+//
+// `amount` is the row's own amount; `vActive` says whether c_number still
+// holds a share on the row (used to find rows a non-latest voucher settled).
+function computeRestoreState(sourceTable, sourceId, c_number, amount, cb) {
+  const none = { restoreBalance: null, restoreSettledBy: null, vActive: false };
+  const histQry = `SELECT id, c_number, balance_after, action FROM payables_payment_history
     WHERE source_table = ? AND source_id = ? ORDER BY id ASC`;
   dbutil.execQuery(sqldb, { sql: histQry, values: [sourceTable, sourceId] }, 'computeRestoreState', function (histErr, hist) {
-    if (histErr || !Array.isArray(hist) || !hist.length) return cb(null, { restoreBalance: null, restoreSettledBy: null });
-    let lastVSettleIdx = -1;
-    for (let k = hist.length - 1; k >= 0; k--) {
-      if (hist[k].c_number === c_number && hist[k].action === 'settled') { lastVSettleIdx = k; break; }
-    }
-    let i = lastVSettleIdx - 1;
-    while (i >= 0 && hist[i].c_number === c_number) i--;
-    const prev = i >= 0 ? hist[i] : null;
-    if (!prev) return cb(null, { restoreBalance: null, restoreSettledBy: null });
-    cb(null, {
-      restoreBalance: Number(prev.balance_after) || 0,
-      restoreSettledBy: prev.action === 'settled' ? prev.c_number : null,
+    if (histErr || !Array.isArray(hist) || !hist.length) return cb(null, none);
+    const total = Number(amount) || 0;
+    const shares = {}, active = {}, lastIdx = {};
+    let bal = total;
+    hist.forEach(function (e, i) {
+      const after = Number(e.balance_after) || 0;
+      if (e.action === 'settled') { shares[e.c_number] = bal - after; active[e.c_number] = true; lastIdx[e.c_number] = i; }
+      else if (e.action === 'reversed') { active[e.c_number] = false; }
+      bal = after;
     });
+    const vActive = !!active[c_number];
+    const others = Object.keys(active).filter(function (c) { return active[c] && c !== c_number; });
+    if (!others.length) return cb(null, { restoreBalance: null, restoreSettledBy: null, vActive: vActive });
+    // Vouchers deleted without their settlement being undone (before this
+    // fix) must not keep a share either.
+    const liveQry = `SELECT DISTINCT c_number FROM mainvoucher_t WHERE d_in = 0 AND c_number IN (?)`;
+    dbutil.execQuery(sqldb, { sql: liveQry, values: [others] }, 'computeRestoreState', function (lErr, liveRows) {
+      const live = {};
+      if (lErr || !Array.isArray(liveRows)) others.forEach(function (c) { live[c] = true; });
+      else liveRows.forEach(function (r) { live[r.c_number] = true; });
+      const kept = others.filter(function (c) { return live[c]; });
+      if (!kept.length) return cb(null, { restoreBalance: null, restoreSettledBy: null, vActive: vActive });
+      const paid = kept.reduce(function (s, c) { return s + (Number(shares[c]) || 0); }, 0);
+      const restoreBalance = Math.min(total, Math.max(0, Math.round((total - paid) * 100) / 100));
+      const latest = kept.reduce(function (a, c) { return lastIdx[c] > lastIdx[a] ? c : a; }, kept[0]);
+      cb(null, { restoreBalance: restoreBalance, restoreSettledBy: latest, vActive: vActive });
+    });
+  });
+}
+
+// Every source row voucher c_number currently holds a settlement on: the rows
+// whose settled-by pointer names it (legacy path), plus the rows its payment
+// history shows it settled and never reversed — a row partly paid by several
+// vouchers only points at the latest one. `selectCols` is the column list
+// (with an `ed`/table alias-free form); returns rows with `source_table` set.
+function findSettledRowsForVoucher(c_number, selectCols, cb) {
+  const cols = selectCols || 'id, payment, balance, amount';
+  const pointerQry = `
+    SELECT ${cols}, 'mainvoucher_subt' AS source_table FROM mainvoucher_subt WHERE payables_settled_by = ? AND d_in='0';
+    SELECT ${cols}, 'fuelentry_subt' AS source_table FROM fuelentry_subt WHERE payables_settled_by = ? AND d_in='0';
+    SELECT ${cols}, 'laundrybill_subt' AS source_table FROM laundrybill_subt WHERE payables_settled_by = ? AND d_in='0';
+    SELECT ${cols}, 'jobsheet_subt' AS source_table FROM jobsheet_subt WHERE payables_settled_by = ? AND d_in='0';
+    SELECT ${cols}, 'expensive_details' AS source_table FROM expensive_details
+      WHERE id IN (SELECT source_id FROM payables_settled_links WHERE source_table='expensive_details' AND c_number = ?) AND d_in='0';
+    SELECT DISTINCT source_table, source_id FROM payables_payment_history WHERE c_number = ?;
+  `;
+  const p = [c_number, c_number, c_number, c_number, c_number, c_number];
+  dbutil.execQuery(sqldb, { sql: pointerQry, values: p }, 'findSettledRowsForVoucher', function (err, results) {
+    if (err || !results) return cb(err || null, []);
+    const rows = [].concat(results[0] || [], results[1] || [], results[2] || [], results[3] || [], results[4] || []);
+    const seen = {};
+    rows.forEach(function (r) { seen[r.source_table + ':' + r.id] = true; });
+    const ALLOWED = { mainvoucher_subt: 1, fuelentry_subt: 1, laundrybill_subt: 1, jobsheet_subt: 1, expensive_details: 1 };
+    const extra = (results[5] || []).filter(function (h) { return ALLOWED[h.source_table] && !seen[h.source_table + ':' + h.source_id]; });
+    let i = 0;
+    function nextExtra() {
+      if (i >= extra.length) return cb(null, rows);
+      const h = extra[i++];
+      dbutil.execQuery(sqldb, { sql: `SELECT ${cols}, '${h.source_table}' AS source_table FROM ${h.source_table} WHERE id = ? AND d_in='0'`, values: [h.source_id] }, 'findSettledRowsForVoucher', function (e2, r2) {
+        const row = !e2 && Array.isArray(r2) && r2[0];
+        if (!row) return nextExtra();
+        computeRestoreState(h.source_table, row.id, c_number, row.amount, function (_e, st) {
+          if (st && st.vActive) rows.push(row);
+          nextExtra();
+        });
+      });
+    }
+    nextExtra();
   });
 }
 
@@ -13737,29 +13807,17 @@ function computeRestoreState(sourceTable, sourceId, c_number, cb) {
 exports.getpayablessettledrowsMdl = function (data, callback) {
   var cntxtDtls = "in getpayablessettledrowsMdl";
   const c_number = data.c_number;
-  const QRY_TO_EXEC = `
-    SELECT *, 'mainvoucher_subt' AS source_table FROM mainvoucher_subt WHERE payables_settled_by = ? AND d_in='0';
-    SELECT *, 'fuelentry_subt' AS source_table FROM fuelentry_subt WHERE payables_settled_by = ? AND d_in='0';
-    SELECT *, 'laundrybill_subt' AS source_table FROM laundrybill_subt WHERE payables_settled_by = ? AND d_in='0';
-    SELECT *, 'jobsheet_subt' AS source_table FROM jobsheet_subt WHERE payables_settled_by = ? AND d_in='0';
-    SELECT ed.*, 'expensive_details' AS source_table
-      FROM expensive_details ed
-      JOIN payables_settled_links psl ON psl.source_table='expensive_details' AND psl.source_id = ed.id
-      WHERE psl.c_number = ? AND ed.d_in='0';
-  `;
-  const params = [c_number, c_number, c_number, c_number, c_number];
-  if (!(callback && typeof callback === "function")) return dbutil.execQuery(sqldb, { sql: QRY_TO_EXEC, values: params }, cntxtDtls);
+  if (!(callback && typeof callback === "function")) callback = function () {};
 
-  dbutil.execQuery(sqldb, { sql: QRY_TO_EXEC, values: params }, cntxtDtls, function (err, results) {
+  findSettledRowsForVoucher(c_number, '*', function (err, combined) {
     if (err) return callback(err, null);
-    const combined = [].concat(results[0] || [], results[1] || [], results[2] || [], results[3] || [], results[4] || []);
     if (combined.length === 0) return callback(null, combined);
 
     let idx = 0;
     function next() {
       if (idx >= combined.length) return callback(null, combined);
       const row = combined[idx];
-      computeRestoreState(row.source_table, row.id, c_number, function (_e, state) {
+      computeRestoreState(row.source_table, row.id, c_number, row.amount, function (_e, state) {
         row.available_balance = state.restoreBalance === null ? (Number(row.amount) || 0) : state.restoreBalance;
         idx++; next();
       });
@@ -13807,22 +13865,10 @@ exports.getPayablesPaymentHistoryMdl = function (sourceTable, sourceId, callback
 // voucher" instead — see payablesledgerupdate/getPayablesPaymentHistoryMdl.
 exports.unsettlePayablesRowsMdl = function (c_number, actorId, actorName, callback) {
   var cntxtDtls = "in unsettlePayablesRowsMdl";
-  const SELECT_QRY = `
-    SELECT id, payment, balance, amount, 'mainvoucher_subt' AS source_table FROM mainvoucher_subt WHERE payables_settled_by = ? AND d_in='0';
-    SELECT id, payment, balance, amount, 'fuelentry_subt' AS source_table FROM fuelentry_subt WHERE payables_settled_by = ? AND d_in='0';
-    SELECT id, payment, balance, amount, 'laundrybill_subt' AS source_table FROM laundrybill_subt WHERE payables_settled_by = ? AND d_in='0';
-    SELECT id, payment, balance, amount, 'jobsheet_subt' AS source_table FROM jobsheet_subt WHERE payables_settled_by = ? AND d_in='0';
-    SELECT ed.id, ed.payment, ed.balance, ed.amount, 'expensive_details' AS source_table
-      FROM expensive_details ed
-      JOIN payables_settled_links psl ON psl.source_table='expensive_details' AND psl.source_id = ed.id
-      WHERE psl.c_number = ? AND ed.d_in='0';
-  `;
-  const params = [c_number, c_number, c_number, c_number, c_number];
   const SUPPORTS_SETTLED_BY = { mainvoucher_subt: true, fuelentry_subt: true, laundrybill_subt: true, jobsheet_subt: true, expensive_details: false };
 
-  dbutil.execQuery(sqldb, { sql: SELECT_QRY, values: params }, cntxtDtls, function (err, results) {
-    if (err || !results) return callback && callback(err);
-    const rows = [].concat(results[0] || [], results[1] || [], results[2] || [], results[3] || [], results[4] || []);
+  findSettledRowsForVoucher(c_number, 'id, payment, balance, amount', function (err, rows) {
+    if (err) return callback && callback(err);
     if (rows.length === 0) return callback && callback(null, { affected: 0 });
 
     let idx = 0;
@@ -13830,7 +13876,7 @@ exports.unsettlePayablesRowsMdl = function (c_number, actorId, actorName, callba
       if (idx >= rows.length) return callback && callback(null, { affected: rows.length });
       const row = rows[idx];
 
-      computeRestoreState(row.source_table, row.id, c_number, function (_e, state) {
+      computeRestoreState(row.source_table, row.id, c_number, row.amount, function (_e, state) {
         const restoreBalance = state.restoreBalance;
         const restoreSettledBy = state.restoreSettledBy;
 
