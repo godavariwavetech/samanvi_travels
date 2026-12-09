@@ -117,6 +117,7 @@ import BoardingPointPage from '@/pages/mainmasters/BoardingPointPage'
 import BusOperatorPage from '@/pages/mainmasters/BusOperatorPage'
 import LineCodePage from '@/pages/mainmasters/LineCodePage'
 import RouteIdPage from '@/pages/mainmasters/RouteIdPage'
+import DutyRatesPage from '@/pages/mainmasters/DutyRatesPage'
 
 // Reports
 import ReportsPage from '@/pages/reports/ReportsPage'
@@ -238,6 +239,7 @@ export const router = createBrowserRouter([
       { path: 'mainmasters/bus-operator',     element: <BusOperatorPage /> },
       { path: 'mainmasters/line-code',        element: <LineCodePage /> },
       { path: 'mainmasters/route-id',         element: <RouteIdPage /> },
+      { path: 'mainmasters/duty-rates',       element: <DutyRatesPage /> },
       { path: 'mainmasters/designation',      element: <DesignationPage /> },
       { path: 'mainmasters/roles',            element: <RolesPage /> },
       // Group pages — each level gets its own path so NavLink active state works

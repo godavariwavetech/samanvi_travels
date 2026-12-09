@@ -5,4 +5,7 @@ export const payrollService = {
   getOldBalance: (data: unknown) => api.post('/getoldBalance', data).then((r) => r.data),
   getAdvance: (data: unknown) => api.post('/getadvance', data).then((r) => r.data),
   sud: (data: unknown) => api.post('/sud', data).then((r) => r.data),
+  // Main Masters > Duty Rates: amount one duty pays a driver / helper (plain JSON).
+  getDutyRates: () => api.post('/getdutyrates', {}).then((r) => r.data),
+  saveDutyRates: (data: unknown) => api.post('/savedutyrates', data).then((r) => r.data),
 }

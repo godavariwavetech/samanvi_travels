@@ -187,6 +187,7 @@ const NAV_ITEMS: NavItem[] = [
       { label: 'Bus Operator',       path: '/mainmasters/bus-operator' },
       { label: 'Line Code',          path: '/mainmasters/line-code' },
       { label: 'Route ID',           path: '/mainmasters/route-id' },
+      { label: 'Duty Rates',         path: '/mainmasters/duty-rates' },
       { label: 'Designation',        path: '/mainmasters/designation' },
       { label: 'Roles & Permissions', path: '/mainmasters/roles' },
     ],

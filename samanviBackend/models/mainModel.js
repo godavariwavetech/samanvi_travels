@@ -7108,6 +7108,124 @@ exports.savehaltbetaMdl = function (data, callback) {
   });
 };
 
+// ── Payroll duty rates ──────────────────────────────────────────────────────
+// What one duty pays a driver / a helper, set on Main Masters > Duty Rates.
+// Kept in app_settings like halt_beta; until someone saves them the company
+// defaults (500 / 300) apply.
+var DUTY_RATE_DEFAULTS = { driver_duty_rate: '500', helper_duty_rate: '300' };
+
+function readDutyRates(callback) {
+  sqldb.query(
+    "SELECT setting_key, setting_value FROM app_settings WHERE setting_key IN ('driver_duty_rate','helper_duty_rate')",
+    function (err, rows) {
+      if (err) return callback(err);
+      var out = { driver_duty_rate: DUTY_RATE_DEFAULTS.driver_duty_rate, helper_duty_rate: DUTY_RATE_DEFAULTS.helper_duty_rate };
+      (rows || []).forEach(function (r) {
+        if (r.setting_value !== null && String(r.setting_value).trim() !== '') out[r.setting_key] = String(r.setting_value);
+      });
+      callback(null, out);
+    }
+  );
+}
+
+exports.getdutyratesMdl = function (data, callback) {
+  readDutyRates(callback);
+};
+
+exports.savedutyratesMdl = function (data, callback) {
+  var date = moment().format("YYYY-MM-DD HH:mm:ss");
+  var keys = ['driver_duty_rate', 'helper_duty_rate'];
+  for (var i = 0; i < keys.length; i++) {
+    var v = Number(data[keys[i]]);
+    if (data[keys[i]] === undefined || data[keys[i]] === '' || !isFinite(v) || v < 0) {
+      return callback(new Error((keys[i] === 'driver_duty_rate' ? 'Driver' : 'Helper') + ' amount must be a number of 0 or more'));
+    }
+  }
+  var QRY_TO_EXEC = `INSERT INTO app_settings (setting_key, setting_value, updated_by, updated_userid, u_ts)
+    VALUES ('driver_duty_rate', ?, ?, ?, ?), ('helper_duty_rate', ?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_by = VALUES(updated_by),
+      updated_userid = VALUES(updated_userid), u_ts = VALUES(u_ts)`;
+  var who = [data.usrnm || null, data.userid || null, date];
+  var params = [String(Number(data.driver_duty_rate))].concat(who, [String(Number(data.helper_duty_rate))], who);
+  sqldb.query(QRY_TO_EXEC, params, function (err, results) {
+    callback(err, results);
+  });
+};
+
+// ── Salary report ───────────────────────────────────────────────────────────
+// One row per registered driver / helper with the duties they did between
+// fromdate and todate (the pay period runs from the 21st to the 20th of the
+// next month; the page works the dates out). A trip on Trip Creation counts
+// as one duty for each crew member on it; a service marked Halt is counted
+// separately as a halt and is not paid here yet. Opting drivers (no register
+// id) are paid on the trip itself and are left out.
+// Duty Amount = duties x the role's rate from Duty Rates.
+exports.getsalaryreportMdl = function (data, callback) {
+  var from = String(data.fromdate || '').slice(0, 10);
+  var to = String(data.todate || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+    return callback(new Error('fromdate and todate are required'));
+  }
+  var role = String(data.role || '').toLowerCase();
+
+  var part = function (personType, roleName, col) {
+    return `SELECT '${personType}' AS person_type, t.${col} AS person_id, '${roleName}' AS role,
+        (COALESCE(t.trip_run_status, '') = 'Halt') AS halt
+      FROM trip_created t
+      WHERE t.d_in = 0 AND COALESCE(t.admin_status, 0) <> 2
+        AND t.trip_date BETWEEN ? AND ?
+        AND t.${col} REGEXP '^[0-9]+$'`;
+  };
+  var parts = [];
+  var params = [];
+  if (role === '' || role === 'driver') {
+    parts.push(part('driver', 'driver1', 'driver1_id'), part('driver', 'driver2', 'driver2_id'));
+    params.push(from, to, from, to);
+  }
+  if (role === '' || role === 'helper') {
+    parts.push(part('helper', 'helper', 'helper_id'));
+    params.push(from, to);
+  }
+  if (!parts.length) return callback(null, []);
+
+  var QRY_TO_EXEC = `SELECT x.person_type, x.person_id,
+      COALESCE(d.driver_name, h.helper_name) AS name,
+      COALESCE(d.driver_id_number, h.helper_id_number) AS id_number,
+      SUM(x.role = 'driver1' AND x.halt = 0) AS driver1_count,
+      SUM(x.role = 'driver2' AND x.halt = 0) AS driver2_count,
+      SUM(x.halt = 0) AS totalduties,
+      SUM(x.halt = 1) AS halts
+    FROM (${parts.join(' UNION ALL ')}) x
+    LEFT JOIN driver_register d ON x.person_type = 'driver' AND d.id = x.person_id
+    LEFT JOIN helper_register h ON x.person_type = 'helper' AND h.id = x.person_id
+    GROUP BY x.person_type, x.person_id
+    ORDER BY x.person_type, name`;
+
+  readDutyRates(function (err, rates) {
+    if (err) return callback(err);
+    sqldb.query(QRY_TO_EXEC, params, function (err, rows) {
+      if (err) return callback(err);
+      var out = (rows || []).map(function (r) {
+        var rate = Number(r.person_type === 'driver' ? rates.driver_duty_rate : rates.helper_duty_rate) || 0;
+        var duties = Number(r.totalduties) || 0;
+        return {
+          person_type: r.person_type,
+          person_id: r.person_id,
+          id_number: r.id_number || '',
+          name: r.name || ('#' + r.person_id),
+          driver1_count: Number(r.driver1_count) || 0,
+          driver2_count: Number(r.driver2_count) || 0,
+          totalduties: duties,
+          halts: Number(r.halts) || 0,
+          rate: rate,
+          amount: duties * rate,
+        };
+      });
+      callback(null, out);
+    });
+  });
+};
+
 exports.getmodaldataMdl = function (data, callback) {
   var cntxtDtls = "in getbetaMdl";
   //console.log()data, 5242);

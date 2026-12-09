@@ -276,6 +276,8 @@ router.post('/deletelaundrybill', verifyToken, laundrycontroller.deletelaundrybi
 router.post("/getbeta",verifyToken,routcontroller.getbetaCtrl);
 router.post("/gethaltbeta", verifyToken, routcontroller.gethaltbetaCtrl);
 router.post("/savehaltbeta", verifyToken, routcontroller.savehaltbetaCtrl);
+router.post("/getdutyrates", verifyToken, routcontroller.getdutyratesCtrl);
+router.post("/savedutyrates", verifyToken, routcontroller.savedutyratesCtrl);
 router.post("/getmodaldata",verifyToken,routcontroller.getmodaldataCtrl);
 router.post("/gettripdeletedmodaldata",verifyToken,routcontroller.gettripdeletedmodaldataCtrl);
 // Deleted Records: every delete is logged with its reason; one page lists them all.

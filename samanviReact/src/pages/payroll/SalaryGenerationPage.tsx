@@ -1,43 +1,72 @@
-﻿import { useState } from 'react'
+﻿import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { motion } from 'motion/react'
-import { Calculator, Search, Users, TrendingUp, Wallet } from 'lucide-react'
+import { Calculator, Search, Users, TrendingUp, Wallet, PauseCircle } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
-import { toast } from 'sonner'
-import { GlassCard, Button, Input, Select, Label, DataTable, Badge, PageHeader, DateRangePicker } from '@/components/shared'
+import { GlassCard, Button, Select, Label, DataTable, Badge, PageHeader } from '@/components/shared'
 import type { Column } from '@/components/shared'
 import { payrollService } from '@/services/payroll.service'
-import { mastersService } from '@/services/masters.service'
 import { formatDate, todayISO } from '@/lib/utils'
 
-const today = todayISO()
-const firstOfMonth = today.slice(0, 8) + '01'
+// ── Pay period ────────────────────────────────────────────────────────────────
+// Salaries run from the 21st of one month to the 20th of the next. A period is
+// keyed by the month it ends in: '2026-12' = 21/11/2026 – 20/12/2026. Plain
+// string arithmetic on purpose (no toISOString - IST midnight shifts the day).
+const pad = (n: number) => String(n).padStart(2, '0')
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+interface Period { key: string; fromdate: string; todate: string; label: string }
+
+function periodEnding(year: number, month: number): Period {
+  const py = month === 1 ? year - 1 : year
+  const pm = month === 1 ? 12 : month - 1
+  return {
+    key: `${year}-${pad(month)}`,
+    fromdate: `${py}-${pad(pm)}-21`,
+    todate: `${year}-${pad(month)}-20`,
+    label: `21 ${MONTHS[pm - 1]} ${py} – 20 ${MONTHS[month - 1]} ${year}`,
+  }
+}
+
+/** The running period first, then the 23 before it. */
+function recentPeriods(): Period[] {
+  const [y, m, d] = todayISO().split('-').map(Number)
+  let year = y, month = d >= 21 ? m + 1 : m
+  if (month > 12) { month = 1; year += 1 }
+  const out: Period[] = []
+  for (let i = 0; i < 24; i++) {
+    out.push(periodEnding(year, month))
+    month -= 1
+    if (month < 1) { month = 12; year -= 1 }
+  }
+  return out
+}
+
+const rupees = (v: unknown) => `₹${Number(v ?? 0).toLocaleString('en-IN')}`
 
 const cols: Column[] = [
-  { label: 'Employee', key: 'name', render: (v) => <span className="font-bold text-slate-800">{String(v ?? '—')}</span> },
-  { label: 'Driver Duties', key: 'driver1_count', render: (v) => <Badge variant="info">{String(v ?? 0)}</Badge> },
-  { label: 'Co-Driver', key: 'driver2_count', render: (v) => <Badge variant="purple">{String(v ?? 0)}</Badge> },
-  { label: 'Total Duties', key: 'totalduties', render: (v) => <span className="font-bold">{String(v ?? 0)}</span> },
-  { label: 'Duty Amount (₹)', key: 'amount', render: (v) => <span className="font-medium">₹{Number(v ?? 0).toLocaleString('en-IN')}</span> },
-  { label: 'Old Balance (₹)', key: 'oldbalance', render: (v) => <span className={Number(v) > 0 ? 'text-amber-600 font-medium' : 'text-slate-400'}>₹{Number(v ?? 0).toLocaleString('en-IN')}</span> },
-  { label: 'Incentive (₹)', key: 'incentive', render: (v) => <span className="text-emerald-600 font-medium">+₹{Number(v ?? 0).toLocaleString('en-IN')}</span> },
-  { label: 'Total (₹)', key: 'total', render: (v) => <span className="font-bold">₹{Number(v ?? 0).toLocaleString('en-IN')}</span> },
-  { label: 'Advance (₹)', key: 'advance', render: (v) => <span className="text-red-500 font-medium">-₹{Number(v ?? 0).toLocaleString('en-IN')}</span> },
-  {
-    label: 'Net Pay (₹)',
-    key: 'balance2',
-    render: (v) => {
-      const val = Number(v ?? 0)
-      return <span className={`font-extrabold text-base ${val >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>₹{val.toLocaleString('en-IN')}</span>
-    },
-  },
-  { label: 'Status', key: 'check_payment', render: (v) => <Badge variant={v === '1' ? 'success' : 'warning'}>{v === '1' ? 'Paid' : 'Pending'}</Badge> },
+  { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
+  { label: 'ID', key: 'id_number', filterable: true, render: (v) => <span className="font-mono text-xs text-slate-600">{String(v || '—')}</span> },
+  { label: 'Employee', key: 'name', filterable: true, render: (v) => <span className="font-bold text-slate-800">{String(v ?? '—')}</span> },
+  { label: 'Role', key: 'role_label', filterable: true, render: (v) => <Badge variant={v === 'Driver' ? 'info' : 'purple'}>{String(v)}</Badge> },
+  { label: 'Driver 1', key: 'driver1_count', align: 'center', filterable: true, render: (v, r: any) => r.person_type === 'driver' ? String(v ?? 0) : <span className="text-slate-300">—</span> },
+  { label: 'Driver 2', key: 'driver2_count', align: 'center', filterable: true, render: (v, r: any) => r.person_type === 'driver' ? String(v ?? 0) : <span className="text-slate-300">—</span> },
+  { label: 'Total Duties', key: 'totalduties', align: 'center', filterable: true, render: (v) => <span className="font-bold">{String(v ?? 0)}</span> },
+  { label: 'Halts', key: 'halts', align: 'center', filterable: true, render: (v) => <span className={Number(v) > 0 ? 'font-semibold text-amber-600' : 'text-slate-400'}>{String(v ?? 0)}</span> },
+  { label: 'Rate / Duty (₹)', key: 'rate', align: 'right', filterable: true, render: (v) => <span className="text-slate-600">{rupees(v)}</span> },
+  { label: 'Duty Amount (₹)', key: 'amount', align: 'right', filterable: true, render: (v) => <span className="font-extrabold text-emerald-600">{rupees(v)}</span> },
 ]
 
 export default function SalaryGenerationPage() {
-  const [filter, setFilter] = useState({ fromdate: firstOfMonth, todate: today, role_type: '', c_number: '' })
-  const [applied, setApplied] = useState<typeof filter | null>(null)
+  const periods = useMemo(recentPeriods, [])
+  const [filter, setFilter] = useState({ period: periods[0].key, role: '' })
+  const [applied, setApplied] = useState<{ fromdate: string; todate: string; role: string; label: string } | null>(null)
+  const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({})
 
-  const { data: staff } = useQuery({ queryKey: ['all-staff'], queryFn: () => mastersService.getStaff({}) })
+  const selected = periods.find((p) => p.key === filter.period) ?? periods[0]
+
+  const { data: ratesRes } = useQuery({ queryKey: ['duty-rates'], queryFn: () => payrollService.getDutyRates() })
+  const rates = ratesRes?.data ?? {}
 
   const { data, isLoading } = useQuery({
     queryKey: ['salary-gen', applied],
@@ -45,40 +74,42 @@ export default function SalaryGenerationPage() {
     enabled: !!applied,
   })
 
-  const list: any[] = data?.data ?? []
+  const list: any[] = useMemo(
+    () => (data?.data ?? []).map((r: any) => ({ ...r, role_label: r.person_type === 'driver' ? 'Driver' : 'Helper' })),
+    [data],
+  )
 
-  const totalNet = list.reduce((s, r) => s + (Number(r.balance2) || 0), 0)
+  const totalAmount = list.reduce((s, r) => s + (Number(r.amount) || 0), 0)
   const totalDuties = list.reduce((s, r) => s + (Number(r.totalduties) || 0), 0)
-  const paidCount = list.filter((r) => r.check_payment === '1').length
+  const totalHalts = list.reduce((s, r) => s + (Number(r.halts) || 0), 0)
 
   const handleGenerate = () => {
-    if (!filter.fromdate || !filter.todate) { toast.error('Select date range'); return }
-    setApplied({ ...filter })
+    setColumnFilters({})
+    setApplied({ fromdate: selected.fromdate, todate: selected.todate, role: filter.role, label: selected.label })
   }
-
-  const staffList: any[] = staff?.data ?? []
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-      <PageHeader title="Salary Generation" subtitle="Generate salary sheets based on duty performance and advances" />
+      <PageHeader title="Salary Generation" subtitle="Duties per driver / helper for the pay period (21st to 20th of next month)" />
 
       <GlassCard className="p-6" colorBar="bg-gradient-to-r from-emerald-400 to-teal-500">
         <h2 className="text-base font-bold text-slate-800 flex items-center gap-2 mb-5">
           <Calculator className="w-4 h-4 text-emerald-500" /> Generate Salary Sheet
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div>
-            <Label>Date / Date range</Label>
-            <DateRangePicker max={today} from={filter.fromdate} to={filter.todate}
-              onChange={(r) => setFilter({ ...filter, fromdate: r.fromdate, todate: r.todate })} />
+          <div className="md:col-span-2">
+            <Label>Pay Period <span className="text-red-500">*</span></Label>
+            <Select value={filter.period} onChange={(e) => setFilter({ ...filter, period: e.target.value })}>
+              {periods.map((p, i) => <option key={p.key} value={p.key}>{p.label}{i === 0 ? ' (current)' : ''}</option>)}
+            </Select>
+            <p className="text-xs text-slate-500 mt-1">{formatDate(selected.fromdate)} to {formatDate(selected.todate)}</p>
           </div>
           <div>
-            <Label>Role Type</Label>
-            <Select value={filter.role_type} onChange={(e) => setFilter({ ...filter, role_type: e.target.value })}>
-              <option value="">All Roles</option>
-              <option value="1">Driver (Role 1)</option>
-              <option value="2">Helper (Role 2)</option>
-              <option value="3">Conductor (Role 3)</option>
+            <Label>Role</Label>
+            <Select value={filter.role} onChange={(e) => setFilter({ ...filter, role: e.target.value })}>
+              <option value="">Drivers &amp; Helpers</option>
+              <option value="driver">Drivers</option>
+              <option value="helper">Helpers</option>
             </Select>
           </div>
           <div className="flex items-end">
@@ -87,15 +118,20 @@ export default function SalaryGenerationPage() {
             </Button>
           </div>
         </div>
+        <p className="text-xs text-slate-500 mt-4">
+          Duty amount per duty: Driver <strong>{rupees(rates.driver_duty_rate ?? 500)}</strong>, Helper <strong>{rupees(rates.helper_duty_rate ?? 300)}</strong>.
+          {' '}Change these in <Link to="/mainmasters/duty-rates" className="text-blue-600 underline">Main Masters → Duty Rates</Link>.
+          {' '}Halts are counted but not paid here.
+        </p>
       </GlassCard>
 
       {applied && list.length > 0 && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
-            { label: 'Total Employees', value: list.length, icon: Users, color: 'from-blue-500 to-indigo-500' },
+            { label: 'Employees', value: list.length, icon: Users, color: 'from-blue-500 to-indigo-500' },
             { label: 'Total Duties', value: totalDuties, icon: TrendingUp, color: 'from-amber-400 to-orange-500' },
-            { label: 'Net Payable (₹)', value: `₹${totalNet.toLocaleString('en-IN')}`, icon: Wallet, color: 'from-emerald-400 to-teal-500' },
-            { label: 'Paid / Total', value: `${paidCount} / ${list.length}`, icon: Calculator, color: paidCount === list.length ? 'from-green-400 to-emerald-500' : 'from-amber-400 to-yellow-500' },
+            { label: 'Halts', value: totalHalts, icon: PauseCircle, color: 'from-rose-400 to-red-500' },
+            { label: 'Duty Amount', value: rupees(totalAmount), icon: Wallet, color: 'from-emerald-400 to-teal-500' },
           ].map((s) => (
             <GlassCard key={s.label} className="p-4 flex items-center gap-3">
               <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${s.color} flex items-center justify-center flex-shrink-0`}>
@@ -112,12 +148,13 @@ export default function SalaryGenerationPage() {
 
       {applied && (
         <DataTable
-          title={`Salary Sheet — ${formatDate(applied.fromdate)} to ${formatDate(applied.todate)}`}
+          title={`Salary Sheet — ${applied.label}`}
           columns={cols}
           data={list}
           loading={isLoading}
-          onAction={() => {}}
           actions={[]}
+          columnFilters={columnFilters}
+          onColumnFilterChange={(k, v) => setColumnFilters((prev) => ({ ...prev, [k]: v }))}
           icon={<Calculator className="w-5 h-5 text-emerald-500" />}
         />
       )}
@@ -125,7 +162,7 @@ export default function SalaryGenerationPage() {
       {!applied && (
         <GlassCard className="p-12 text-center">
           <Calculator className="w-12 h-12 text-slate-300 mx-auto mb-4" />
-          <p className="text-slate-500 font-medium">Select a date range and click <strong>Generate</strong> to produce the salary sheet.</p>
+          <p className="text-slate-500 font-medium">Pick a pay period and click <strong>Generate</strong> to produce the salary sheet.</p>
         </GlassCard>
       )}
     </motion.div>

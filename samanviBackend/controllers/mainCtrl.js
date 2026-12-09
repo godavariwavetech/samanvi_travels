@@ -4031,6 +4031,27 @@ exports.savehaltbetaCtrl = function (req, res) {
   });
 };
 
+// Payroll duty rates (Main Masters > Duty Rates): driver / helper amount per duty.
+exports.getdutyratesCtrl = function (req, res) {
+  appmdl.getdutyratesMdl(req.body, function (err, results) {
+    if (err) {
+      res.send({ status: 500, msg: "Server Error" });
+      return;
+    }
+    res.send({ status: 200, data: results });
+  });
+};
+
+exports.savedutyratesCtrl = function (req, res) {
+  appmdl.savedutyratesMdl(req.body || {}, function (err) {
+    if (err) {
+      res.send({ status: 500, msg: err.message || "Server Error" });
+      return;
+    }
+    res.send({ status: 200, msg: "Duty rates saved" });
+  });
+};
+
 exports.getmodaldataCtrl = function (req, res) {
   var data = req.body;
   appmdl.getmodaldataMdl(data, function (err, results) {
