@@ -78,6 +78,9 @@ interface DataTableProps<T extends Record<string, unknown>> {
    *  with totals) plugs it into this button per format, so the page never
    *  shows two Export buttons. A format left out uses the built-in export. */
   onExport?: Partial<Record<ExportFormat, (rows: T[]) => void | Promise<void>>>
+  /** Opt-in totals row under the table: given the rows left after search and
+   *  filters, return a cell per column key (keys left out stay blank). */
+  footer?: (rows: T[]) => Partial<Record<string, ReactNode>>
 }
 
 function buildPageList(current: number, total: number): (number | '…')[] {
@@ -174,6 +177,7 @@ export function DataTable<T extends Record<string, unknown>>({
   exportable = true,
   exportTitle,
   onExport,
+  footer,
 }: DataTableProps<T>) {
   const permissions = usePermissions()
   // Authorize / Approve rights live on other screens (Trip Approvals), so the
@@ -590,6 +594,22 @@ export function DataTable<T extends Record<string, unknown>>({
               })
             )}
           </tbody>
+          {footer && !loading && filtered.length > 0 && (() => {
+            const cells = footer(filtered)
+            return (
+              <tfoot>
+                <tr className="bg-slate-100 border-t-2 border-slate-300 font-extrabold text-slate-800">
+                  {selectable && <td className="sticky bottom-0 bg-slate-100" />}
+                  {columns.map((col, j) => (
+                    <td key={j} className={`sticky bottom-0 bg-slate-100 p-4 text-sm whitespace-nowrap ${alignText[col.align ?? 'left']} ${j === 0 && !selectable ? 'pl-6' : ''}`}>
+                      {cells[col.key] ?? ''}
+                    </td>
+                  ))}
+                  {actionButtons.length > 0 && <td className="sticky bottom-0 bg-slate-100" />}
+                </tr>
+              </tfoot>
+            )
+          })()}
         </table>
       </div>
 

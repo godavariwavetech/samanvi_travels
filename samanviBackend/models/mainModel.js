@@ -7186,24 +7186,29 @@ exports.savedutyratesMdl = function (data, callback) {
 // separately as a halt and is not paid here yet. Opting drivers (no register
 // id) are paid on the trip itself and are left out.
 // Duty Amount = duties x the role's rate from Duty Rates.
-exports.getsalaryreportMdl = function (data, callback) {
+// Salary duties come only from APPROVED trips (admin_status = 1), counted in
+// the pay period of the trip's own date - a trip approved after its period
+// closed still lands in that old period. Everything is read live from
+// trip_created and the registers, so an edited trip (driver swapped) or an
+// edited register name shows up as edited. Names are the Aadhaar names:
+// driver_register.nickname (driver_name is the DL name), helper_name for helpers.
+// One row per (trip, person, role); opting drivers (no register id) are left out.
+function salaryDutyRows(data) {
   var from = String(data.fromdate || '').slice(0, 10);
   var to = String(data.todate || '').slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
-    return callback(new Error('fromdate and todate are required'));
-  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return null;
   var role = String(data.role || '').toLowerCase();
-
   var part = function (personType, roleName, col) {
     return `SELECT '${personType}' AS person_type, t.${col} AS person_id, '${roleName}' AS role,
-        (COALESCE(t.trip_run_status, '') = 'Halt') AS halt
+        (COALESCE(t.trip_run_status, '') = 'Halt') AS halt,
+        -- Pay period key: the month the period ends in (21st..20th).
+        DATE_FORMAT(CASE WHEN DAY(t.trip_date) >= 21 THEN DATE_ADD(DATE(t.trip_date), INTERVAL 1 MONTH) ELSE DATE(t.trip_date) END, '%Y-%m') AS period
       FROM trip_created t
-      WHERE t.d_in = 0 AND COALESCE(t.admin_status, 0) <> 2
+      WHERE t.d_in = 0 AND t.admin_status = 1
         AND t.trip_date BETWEEN ? AND ?
         AND t.${col} REGEXP '^[0-9]+$'`;
   };
-  var parts = [];
-  var params = [];
+  var parts = [], params = [];
   if (role === '' || role === 'driver') {
     parts.push(part('driver', 'driver1', 'driver1_id'), part('driver', 'driver2', 'driver2_id'));
     params.push(from, to, from, to);
@@ -7212,16 +7217,23 @@ exports.getsalaryreportMdl = function (data, callback) {
     parts.push(part('helper', 'helper', 'helper_id'));
     params.push(from, to);
   }
-  if (!parts.length) return callback(null, []);
+  return { sql: parts.length ? parts.join(' UNION ALL ') : null, params: params };
+}
+
+exports.getsalaryreportMdl = function (data, callback) {
+  var src = salaryDutyRows(data);
+  if (!src) return callback(new Error('fromdate and todate are required'));
+  if (!src.sql) return callback(null, []);
 
   var QRY_TO_EXEC = `SELECT x.person_type, x.person_id,
-      COALESCE(d.driver_name, h.helper_name) AS name,
-      COALESCE(d.driver_id_number, h.helper_id_number) AS id_number,
+      CASE WHEN x.person_type = 'driver' THEN COALESCE(NULLIF(TRIM(d.nickname), ''), d.driver_name)
+           ELSE h.helper_name END AS name,
+      CASE WHEN x.person_type = 'driver' THEN d.driver_id_number ELSE h.helper_id_number END AS id_number,
       SUM(x.role = 'driver1' AND x.halt = 0) AS driver1_count,
       SUM(x.role = 'driver2' AND x.halt = 0) AS driver2_count,
       SUM(x.halt = 0) AS totalduties,
       SUM(x.halt = 1) AS halts
-    FROM (${parts.join(' UNION ALL ')}) x
+    FROM (${src.sql}) x
     LEFT JOIN driver_register d ON x.person_type = 'driver' AND d.id = x.person_id
     LEFT JOIN helper_register h ON x.person_type = 'helper' AND h.id = x.person_id
     GROUP BY x.person_type, x.person_id
@@ -7229,7 +7241,7 @@ exports.getsalaryreportMdl = function (data, callback) {
 
   readDutyRates(function (err, rates) {
     if (err) return callback(err);
-    sqldb.query(QRY_TO_EXEC, params, function (err, rows) {
+    sqldb.query(QRY_TO_EXEC, src.params, function (err, rows) {
       if (err) return callback(err);
       var out = (rows || []).map(function (r) {
         var rate = Number(r.person_type === 'driver' ? rates.driver_duty_rate : rates.helper_duty_rate) || 0;
@@ -7248,6 +7260,47 @@ exports.getsalaryreportMdl = function (data, callback) {
         };
       });
       callback(null, out);
+    });
+  });
+};
+
+// Month-wise salary summary: one row per pay period in the range (keyed by the
+// month it ends in), same approved-only, trip-date rules as the salary sheet.
+exports.getsalarymonthlyMdl = function (data, callback) {
+  var src = salaryDutyRows(data);
+  if (!src) return callback(new Error('fromdate and todate are required'));
+  if (!src.sql) return callback(null, []);
+
+  var QRY_TO_EXEC = `SELECT x.period,
+      COUNT(DISTINCT CASE WHEN x.person_type = 'driver' THEN x.person_id END) AS drivers,
+      COUNT(DISTINCT CASE WHEN x.person_type = 'helper' THEN x.person_id END) AS helpers,
+      SUM(x.role = 'driver1' AND x.halt = 0) AS driver1_count,
+      SUM(x.role = 'driver2' AND x.halt = 0) AS driver2_count,
+      SUM(x.person_type = 'helper' AND x.halt = 0) AS helper_duties,
+      SUM(x.halt = 1) AS halts
+    FROM (${src.sql}) x
+    GROUP BY x.period
+    ORDER BY x.period DESC`;
+
+  readDutyRates(function (err, rates) {
+    if (err) return callback(err);
+    sqldb.query(QRY_TO_EXEC, src.params, function (err, rows) {
+      if (err) return callback(err);
+      var dRate = Number(rates.driver_duty_rate) || 0, hRate = Number(rates.helper_duty_rate) || 0;
+      callback(null, (rows || []).map(function (r) {
+        var d1 = Number(r.driver1_count) || 0, d2 = Number(r.driver2_count) || 0, hd = Number(r.helper_duties) || 0;
+        return {
+          period: r.period,
+          drivers: Number(r.drivers) || 0,
+          helpers: Number(r.helpers) || 0,
+          driver1_count: d1,
+          driver2_count: d2,
+          helper_duties: hd,
+          totalduties: d1 + d2 + hd,
+          halts: Number(r.halts) || 0,
+          amount: (d1 + d2) * dRate + hd * hRate,
+        };
+      }));
     });
   });
 };
