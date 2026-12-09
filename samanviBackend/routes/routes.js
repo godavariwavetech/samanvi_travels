@@ -381,6 +381,7 @@ router.post("/gettrialbalancereports",verifyToken,routcontroller.gettrialbalance
 
 router.post("/getsalaryreport",verifyToken,routcontroller.getsalaryreportCtrl);
 router.post("/getsalarymonthly",verifyToken,routcontroller.getsalarymonthlyCtrl);
+router.post("/getsalarychanges",verifyToken,routcontroller.getsalarychangesCtrl);
 router.post("/getoldBalance",verifyToken,routcontroller.getoldBalanceCtrl);
 router.post("/getadvance",verifyToken,routcontroller.getadvanceCtrl);
 router.post("/sud",verifyToken,routcontroller.sudCtrl);

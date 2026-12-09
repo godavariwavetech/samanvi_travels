@@ -331,10 +331,10 @@ exports.listFuelEntriesMdl = function (callback) {
     SELECT fe.*,
       (SELECT GROUP_CONCAT(expensives SEPARATOR ', ')
          FROM fuelentry_subt s
-         WHERE s.lastinsert_id = fe.id AND s.d_in = 0 AND s.account_type = 'Debit Account') AS debit_ledger_id,
+         WHERE s.lastinsert_id = CONCAT(fe.id) AND s.d_in = 0 AND s.account_type = 'Debit Account') AS debit_ledger_id,
       (SELECT GROUP_CONCAT(expensives SEPARATOR ', ')
          FROM fuelentry_subt s
-         WHERE s.lastinsert_id = fe.id AND s.d_in = 0 AND s.account_type = 'Credit Account') AS credit_ledger_id
+         WHERE s.lastinsert_id = CONCAT(fe.id) AND s.d_in = 0 AND s.account_type = 'Credit Account') AS credit_ledger_id
     FROM fuel_entry fe
     WHERE fe.d_in = 0
     ORDER BY fe.id DESC`;
@@ -353,9 +353,9 @@ exports.searchFuelEntriesMdl = function (data, callback) {
   var sql = `
     SELECT fe.*,
       (SELECT GROUP_CONCAT(expensives SEPARATOR ', ') FROM fuelentry_subt s
-         WHERE s.lastinsert_id = fe.id AND s.d_in = 0 AND s.account_type = 'Debit Account') AS debit_ledger_id,
+         WHERE s.lastinsert_id = CONCAT(fe.id) AND s.d_in = 0 AND s.account_type = 'Debit Account') AS debit_ledger_id,
       (SELECT GROUP_CONCAT(expensives SEPARATOR ', ') FROM fuelentry_subt s
-         WHERE s.lastinsert_id = fe.id AND s.d_in = 0 AND s.account_type = 'Credit Account') AS credit_ledger_id
+         WHERE s.lastinsert_id = CONCAT(fe.id) AND s.d_in = 0 AND s.account_type = 'Credit Account') AS credit_ledger_id
     FROM fuel_entry fe
     WHERE fe.d_in = 0 AND fe.date BETWEEN ? AND ?${statusClause}
     ORDER BY fe.date DESC, fe.id DESC`;
@@ -475,11 +475,11 @@ exports.listTopPerformersReportMdl = function (data, callback) {
            fe.total_bill, fe.avg_kmpl, fe.admin_status,
       (SELECT GROUP_CONCAT(DISTINCT driver1_name SEPARATOR ', ')
          FROM trip_created tc
-         WHERE tc.d_in = 0 AND tc.bus_no = fe.vehicle_number AND tc.trip_date = fe.date
+         WHERE tc.d_in = 0 AND tc.bus_no = CONVERT(fe.vehicle_number USING latin1) AND tc.trip_date = CONVERT(fe.date USING latin1)
            AND driver1_name IS NOT NULL AND driver1_name <> '') AS driver1,
       (SELECT GROUP_CONCAT(DISTINCT driver2_name SEPARATOR ', ')
          FROM trip_created tc
-         WHERE tc.d_in = 0 AND tc.bus_no = fe.vehicle_number AND tc.trip_date = fe.date
+         WHERE tc.d_in = 0 AND tc.bus_no = CONVERT(fe.vehicle_number USING latin1) AND tc.trip_date = CONVERT(fe.date USING latin1)
            AND driver2_name IS NOT NULL AND driver2_name <> '') AS driver2
     FROM fuel_entry fe
     WHERE fe.d_in = 0
@@ -556,14 +556,14 @@ exports.listDriverWiseReportMdl = function (data, callback) {
   if (data.driver_name && data.driver_name.trim() !== '') {
     driverClause = ` AND EXISTS (
       SELECT 1 FROM trip_created tc
-      WHERE tc.d_in = 0 AND tc.bus_no = fe.vehicle_number AND tc.trip_date = fe.date
+      WHERE tc.d_in = 0 AND tc.bus_no = CONVERT(fe.vehicle_number USING latin1) AND tc.trip_date = CONVERT(fe.date USING latin1)
       AND (tc.driver1_name = ? OR tc.driver2_name = ?)
     )`;
     params.push(data.driver_name, data.driver_name);
   } else {
     driverClause = ` AND EXISTS (
       SELECT 1 FROM trip_created tc
-      WHERE tc.d_in = 0 AND tc.bus_no = fe.vehicle_number AND tc.trip_date = fe.date
+      WHERE tc.d_in = 0 AND tc.bus_no = CONVERT(fe.vehicle_number USING latin1) AND tc.trip_date = CONVERT(fe.date USING latin1)
       AND ((tc.driver1_name IS NOT NULL AND tc.driver1_name <> '')
         OR (tc.driver2_name IS NOT NULL AND tc.driver2_name <> ''))
     )`;
@@ -574,18 +574,18 @@ exports.listDriverWiseReportMdl = function (data, callback) {
            fe.avg_kmpl, fe.kilometers, fe.admin_status, fe.remarks,
       (SELECT GROUP_CONCAT(DISTINCT driver1_name SEPARATOR ', ')
          FROM trip_created tc
-         WHERE tc.d_in = 0 AND tc.bus_no = fe.vehicle_number AND tc.trip_date = fe.date
+         WHERE tc.d_in = 0 AND tc.bus_no = CONVERT(fe.vehicle_number USING latin1) AND tc.trip_date = CONVERT(fe.date USING latin1)
            AND driver1_name IS NOT NULL AND driver1_name <> '') AS driver1,
       (SELECT GROUP_CONCAT(DISTINCT driver2_name SEPARATOR ', ')
          FROM trip_created tc
-         WHERE tc.d_in = 0 AND tc.bus_no = fe.vehicle_number AND tc.trip_date = fe.date
+         WHERE tc.d_in = 0 AND tc.bus_no = CONVERT(fe.vehicle_number USING latin1) AND tc.trip_date = CONVERT(fe.date USING latin1)
            AND driver2_name IS NOT NULL AND driver2_name <> '') AS driver2,
       (SELECT GROUP_CONCAT(expensives SEPARATOR ', ')
          FROM fuelentry_subt s
-         WHERE s.lastinsert_id = fe.id AND s.d_in = 0 AND s.account_type = 'Credit Account') AS fuel_station,
+         WHERE s.lastinsert_id = CONCAT(fe.id) AND s.d_in = 0 AND s.account_type = 'Credit Account') AS fuel_station,
       (SELECT GROUP_CONCAT(expensives SEPARATOR ', ')
          FROM fuelentry_subt s
-         WHERE s.lastinsert_id = fe.id AND s.d_in = 0 AND s.account_type = 'Debit Account') AS debit_ledger
+         WHERE s.lastinsert_id = CONCAT(fe.id) AND s.d_in = 0 AND s.account_type = 'Debit Account') AS debit_ledger
     FROM fuel_entry fe
     WHERE fe.d_in = 0
       AND fe.date BETWEEN ? AND ?${driverClause}
@@ -610,10 +610,10 @@ exports.listBusWiseReportMdl = function (data, callback) {
            fe.kilometers, fe.admin_status, fe.remarks,
       (SELECT GROUP_CONCAT(expensives SEPARATOR ', ')
          FROM fuelentry_subt s
-         WHERE s.lastinsert_id = fe.id AND s.d_in = 0 AND s.account_type = 'Credit Account') AS fuel_station,
+         WHERE s.lastinsert_id = CONCAT(fe.id) AND s.d_in = 0 AND s.account_type = 'Credit Account') AS fuel_station,
       (SELECT GROUP_CONCAT(expensives SEPARATOR ', ')
          FROM fuelentry_subt s
-         WHERE s.lastinsert_id = fe.id AND s.d_in = 0 AND s.account_type = 'Debit Account') AS debit_ledger
+         WHERE s.lastinsert_id = CONCAT(fe.id) AND s.d_in = 0 AND s.account_type = 'Debit Account') AS debit_ledger
     FROM fuel_entry fe
     WHERE fe.d_in = 0
       AND fe.date BETWEEN ? AND ?${busClause}
@@ -631,7 +631,7 @@ exports.listStationWiseReportMdl = function (data, callback) {
   if (data.ledger_name && data.ledger_name.trim() !== '') {
     stationClause = ` AND EXISTS (
       SELECT 1 FROM fuelentry_subt s
-      WHERE s.lastinsert_id = fe.id AND s.d_in = 0 AND s.expensives = ?
+      WHERE s.lastinsert_id = CONCAT(fe.id) AND s.d_in = 0 AND s.expensives = ?
     )`;
     params.push(data.ledger_name);
   }
@@ -641,10 +641,10 @@ exports.listStationWiseReportMdl = function (data, callback) {
            fe.avg_kmpl, fe.admin_status, fe.remarks,
       (SELECT GROUP_CONCAT(expensives SEPARATOR ', ')
          FROM fuelentry_subt s
-         WHERE s.lastinsert_id = fe.id AND s.d_in = 0 AND s.account_type = 'Debit Account') AS debit_ledger,
+         WHERE s.lastinsert_id = CONCAT(fe.id) AND s.d_in = 0 AND s.account_type = 'Debit Account') AS debit_ledger,
       (SELECT GROUP_CONCAT(expensives SEPARATOR ', ')
          FROM fuelentry_subt s
-         WHERE s.lastinsert_id = fe.id AND s.d_in = 0 AND s.account_type = 'Credit Account') AS credit_ledger
+         WHERE s.lastinsert_id = CONCAT(fe.id) AND s.d_in = 0 AND s.account_type = 'Credit Account') AS credit_ledger
     FROM fuel_entry fe
     WHERE fe.d_in = 0
       AND fe.date BETWEEN ? AND ?${stationClause}
@@ -664,10 +664,10 @@ exports.listDayWiseReportMdl = function (data, callback) {
            fe.admin_status, fe.remarks,
       (SELECT GROUP_CONCAT(expensives SEPARATOR ', ')
          FROM fuelentry_subt s
-         WHERE s.lastinsert_id = fe.id AND s.d_in = 0 AND s.account_type = 'Credit Account') AS fuel_station,
+         WHERE s.lastinsert_id = CONCAT(fe.id) AND s.d_in = 0 AND s.account_type = 'Credit Account') AS fuel_station,
       (SELECT GROUP_CONCAT(expensives SEPARATOR ', ')
          FROM fuelentry_subt s
-         WHERE s.lastinsert_id = fe.id AND s.d_in = 0 AND s.account_type = 'Debit Account') AS debit_ledger
+         WHERE s.lastinsert_id = CONCAT(fe.id) AND s.d_in = 0 AND s.account_type = 'Debit Account') AS debit_ledger
     FROM fuel_entry fe
     WHERE fe.d_in = 0 AND fe.date = ?
     ORDER BY fe.vehicle_number ASC, fe.id ASC`;

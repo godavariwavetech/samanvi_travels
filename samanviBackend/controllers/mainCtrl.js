@@ -4774,6 +4774,12 @@ exports.gettrialbalancereportsCtrl = function (req, res) {
   });
 };
 
+exports.getsalarychangesCtrl = function (req, res) {
+  appmdl.getsalarychangesMdl(req.body, function (err, results) {
+    if (err) return res.send({ status: 500, msg: "Server Error" });
+    res.send({ status: 200, data: results });
+  });
+};
 exports.getsalarymonthlyCtrl = function (req, res) {
   appmdl.getsalarymonthlyMdl(req.body, function (err, results) {
     if (err) return res.send({ status: 500, msg: "Server Error" });

@@ -1,12 +1,12 @@
 ﻿import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { motion } from 'motion/react'
-import { Calculator, Search, Users, TrendingUp, Wallet, PauseCircle, CalendarRange } from 'lucide-react'
+import { Calculator, Search, Users, TrendingUp, Wallet, PauseCircle, CalendarRange, History, AlertTriangle } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { GlassCard, Button, Select, Label, DataTable, Badge, PageHeader } from '@/components/shared'
 import type { Column } from '@/components/shared'
 import { payrollService } from '@/services/payroll.service'
-import { formatDate, todayISO } from '@/lib/utils'
+import { formatDate, formatDateTime, todayISO } from '@/lib/utils'
 
 // ── Pay period ────────────────────────────────────────────────────────────────
 // Salaries run from the 21st of one month to the 20th of the next. A period is
@@ -47,7 +47,15 @@ const rupees = (v: unknown) => `₹${Number(v ?? 0).toLocaleString('en-IN')}`
 const cols: Column[] = [
   { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
   { label: 'ID', key: 'id_number', filterable: true, render: (v) => <span className="font-mono text-xs text-slate-600">{String(v || '—')}</span> },
-  { label: 'Employee', key: 'name', filterable: true, render: (v) => <span className="font-bold text-slate-800">{String(v ?? '—')}</span> },
+  {
+    label: 'Employee', key: 'name', filterable: true,
+    render: (v, r: any) => (
+      <span className="font-bold text-slate-800">
+        {String(v ?? '—')}
+        {r._changed > 0 && <span title="Crew changed on some of this person's trips - see Crew Changes below" className="ml-2"><Badge variant="warning">Changed</Badge></span>}
+      </span>
+    ),
+  },
   { label: 'Role', key: 'role_label', filterable: true, render: (v) => <Badge variant={v === 'Driver' ? 'info' : 'purple'}>{String(v)}</Badge> },
   { label: 'Driver 1', key: 'driver1_count', align: 'center', filterable: true, render: (v, r: any) => r.person_type === 'driver' ? String(v ?? 0) : <span className="text-slate-300">—</span> },
   { label: 'Driver 2', key: 'driver2_count', align: 'center', filterable: true, render: (v, r: any) => r.person_type === 'driver' ? String(v ?? 0) : <span className="text-slate-300">—</span> },
@@ -85,12 +93,28 @@ const monthCols: Column[] = [
   { label: 'Total Duties', key: 'totalduties', align: 'center', render: (v) => <span className="font-bold">{String(v ?? 0)}</span> },
   { label: 'Halts', key: 'halts', align: 'center', render: (v) => <span className={Number(v) > 0 ? 'font-semibold text-amber-600' : 'text-slate-400'}>{String(v ?? 0)}</span> },
   { label: 'Duty Amount (₹)', key: 'amount', align: 'right', render: (v) => <span className="font-extrabold text-emerald-600">{rupees(v)}</span> },
+  { label: 'Crew Changes', key: 'changed_trips', align: 'center', render: (v) => Number(v) > 0 ? <Badge variant="warning">{`${v} trip${Number(v) === 1 ? '' : 's'}`}</Badge> : <span className="text-slate-300">—</span> },
 ]
+
+const changeCols: Column[] = [
+  { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
+  { label: 'Trip Ref', key: 'c_number', filterable: true },
+  { label: 'Trip Date', key: 'trip_date', render: (v) => formatDate(v as string) },
+  { label: 'Bus No', key: 'bus_no', filterable: true },
+  { label: 'Role', key: 'role', filterable: true, render: (v) => <Badge variant={String(v).startsWith('Driver') ? 'info' : 'purple'}>{String(v)}</Badge> },
+  { label: 'Was', key: 'from', filterable: true, render: (v) => <span className="text-rose-600 line-through decoration-rose-300">{String(v || '—')}</span> },
+  { label: 'Now', key: 'to', filterable: true, render: (v) => <span className="font-semibold text-emerald-700">{String(v || '—')}</span> },
+  { label: 'Changed By', key: 'changed_by_name', filterable: true },
+  { label: 'Changed At', key: 'changed_at', render: (v) => formatDateTime(v as string) },
+]
+
+const norm = (v: unknown) => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
 
 const monthFooter = (rows: any[]) => ({
   _idx: 'Total',
   driver1_count: sumOf(rows, 'driver1_count'),
   driver2_count: sumOf(rows, 'driver2_count'),
+  changed_trips: sumOf(rows, 'changed_trips'),
   helper_duties: sumOf(rows, 'helper_duties'),
   totalduties: sumOf(rows, 'totalduties'),
   halts: sumOf(rows, 'halts'),
@@ -115,34 +139,56 @@ export default function SalaryGenerationPage() {
     enabled: !!applied,
   })
 
-  // Month-wise report: the picked period and the 11 before it.
-  const monthRange = useMemo(() => {
-    if (!applied) return null
-    const i = periods.findIndex((p) => p.key === applied.key)
-    const oldest = periods[Math.min(i + 11, periods.length - 1)]
-    return { fromdate: oldest.fromdate, todate: applied.todate, role: applied.role }
-  }, [applied, periods])
+  // Month-wise report: every pay period up to the running one, drivers and
+  // helpers, whatever period / role is picked above. Shown from the start.
+  const monthRange = useMemo(() => ({ fromdate: '2000-01-01', todate: periods[0].todate, role: '' }), [periods])
   const { data: monthData, isLoading: monthLoading } = useQuery({
     queryKey: ['salary-monthly', monthRange],
     queryFn: () => payrollService.getSalaryMonthly(monthRange),
-    enabled: !!monthRange,
   })
+
+  // Crew changes (Driver 1 / Driver 2 / Helper) on the period's approved trips.
+  const { data: changeData, isLoading: changesLoading } = useQuery({
+    queryKey: ['salary-changes', applied],
+    queryFn: () => payrollService.getSalaryChanges(applied),
+    enabled: !!applied,
+  })
+  const changes: any[] = useMemo(() => {
+    const role = applied?.role
+    return (changeData?.data ?? []).flatMap((c: any) => (c.changes ?? [])
+      .filter((p: any) => !role || (role === 'driver' ? p.role.startsWith('Driver') : p.role === 'Helper'))
+      .map((p: any) => ({ ...c, ...p })))
+  }, [changeData, applied])
+  const changedTrips = new Set(changes.map((c) => c.c_number)).size
   const months: any[] = useMemo(
     () => (monthData?.data ?? []).map((r: any) => ({ ...r, period_label: periodLabel(String(r.period)) })),
     [monthData],
   )
 
-  const list: any[] = useMemo(
-    () => (data?.data ?? []).map((r: any) => ({ ...r, role_label: r.person_type === 'driver' ? 'Driver' : 'Helper' })),
-    [data],
-  )
+  // Names a crew change took off or put on a trip, by role kind, so the
+  // affected employees carry a "Changed" mark.
+  const list: any[] = useMemo(() => {
+    const touched = new Map<string, number>()
+    for (const c of changes) {
+      const kind = c.role === 'Helper' ? 'helper' : 'driver'
+      for (const n of [c.from, c.to]) {
+        const k = `${kind}|${norm(n)}`
+        touched.set(k, (touched.get(k) ?? 0) + 1)
+      }
+    }
+    return (data?.data ?? []).map((r: any) => ({
+      ...r,
+      role_label: r.person_type === 'driver' ? 'Driver' : 'Helper',
+      _changed: (touched.get(`${r.person_type}|${norm(r.name)}`) ?? 0) + (norm(r.dl_name) !== norm(r.name) ? touched.get(`${r.person_type}|${norm(r.dl_name)}`) ?? 0 : 0),
+    }))
+  }, [data, changes])
 
   const totalAmount = list.reduce((s, r) => s + (Number(r.amount) || 0), 0)
   const totalDuties = list.reduce((s, r) => s + (Number(r.totalduties) || 0), 0)
   const totalHalts = list.reduce((s, r) => s + (Number(r.halts) || 0), 0)
 
   const handleGenerate = () => {
-    setColumnFilters({}); setMonthFilters({})
+    setColumnFilters({})
     setApplied({ fromdate: selected.fromdate, todate: selected.todate, role: filter.role, label: selected.label, key: selected.key })
   }
 
@@ -207,6 +253,17 @@ export default function SalaryGenerationPage() {
         </div>
       )}
 
+      {applied && !changesLoading && changes.length > 0 && (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertTriangle className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
+          <div>
+            <strong>{changedTrips} trip{changedTrips === 1 ? '' : 's'}</strong> in this period had the crew changed after the trip was created
+            ({changes.length} change{changes.length === 1 ? '' : 's'}). The sheet already counts the updated crew; employees affected are marked
+            <span className="mx-1"><Badge variant="warning">Changed</Badge></span>and every change is listed in <strong>Crew Changes</strong> below.
+          </div>
+        </div>
+      )}
+
       {applied && (
         <DataTable
           title={`Salary Sheet — ${applied.label}`}
@@ -223,15 +280,12 @@ export default function SalaryGenerationPage() {
 
       {applied && (
         <DataTable
-          title="Month-wise Salary Report (last 12 pay periods)"
-          columns={monthCols}
-          data={months}
-          loading={monthLoading}
+          title={`Crew Changes — ${applied.label} (${changes.length})`}
+          columns={changeCols}
+          data={changes}
+          loading={changesLoading}
           actions={[]}
-          columnFilters={monthFilters}
-          onColumnFilterChange={(k, v) => setMonthFilters((prev) => ({ ...prev, [k]: v }))}
-          footer={monthFooter}
-          icon={<CalendarRange className="w-5 h-5 text-emerald-500" />}
+          icon={<History className="w-5 h-5 text-amber-500" />}
         />
       )}
 
@@ -241,6 +295,19 @@ export default function SalaryGenerationPage() {
           <p className="text-slate-500 font-medium">Pick a pay period and click <strong>Generate</strong> to produce the salary sheet.</p>
         </GlassCard>
       )}
+
+      {/* Always shown: every pay period, whatever is picked above. */}
+      <DataTable
+        title="Month-wise Salary Report (all pay periods)"
+        columns={monthCols}
+        data={months}
+        loading={monthLoading}
+        actions={[]}
+        columnFilters={monthFilters}
+        onColumnFilterChange={(k, v) => setMonthFilters((prev) => ({ ...prev, [k]: v }))}
+        footer={monthFooter}
+        icon={<CalendarRange className="w-5 h-5 text-emerald-500" />}
+      />
     </motion.div>
   )
 }

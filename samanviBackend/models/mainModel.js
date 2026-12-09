@@ -118,26 +118,39 @@ function tripAuthJoin() {
 // ps.can_approve in a SELECT list, or a constant 0 while the column is missing.
 function approveSel(alias) { return approveCol.present ? alias + '.can_approve' : '0 AS can_approve'; }
 
-// Lookup indexes on voucher reference numbers (runs once on startup, skips any
-// already there). The trip list (/gettripceated1) looks up each trip's voucher
-// lines, expense lines and voucher status by c_number about a dozen times per
-// trip; with no index each lookup scanned the whole table, so the list took
-// 3-4 s and every Authorize / Edit waited that long to refresh. The columns are
-// TEXT, hence the 40-character prefix (reference numbers are far shorter).
-(function ensureReferenceIndexes() {
+// Lookup indexes (run once on startup, skipping any already there). Lists and
+// reports look up voucher lines, fuel lines, expenses and trips row by row
+// (by reference number, fuel entry id, trip id, bus + date). None of those
+// columns had an index, so every lookup scanned the whole table and Trips,
+// Trip Approvals, Expenses, Groups, Day Book, Trial Balance, Fuel and the
+// reports took seconds. Most columns are TEXT, hence the prefix lengths.
+(function ensureLookupIndexes() {
   [
-    ['mainvoucher_subt', 'idx_mvs_c_number'],
-    ['mainvoucher_t', 'idx_mvt_c_number'],
-    ['expensive_details', 'idx_ed_c_number'],
-  ].forEach(function (pair) {
-    var table = pair[0], name = pair[1];
+    ['mainvoucher_subt', 'idx_mvs_c_number', 'c_number(40)'],
+    ['mainvoucher_subt', 'idx_mvs_voucherdate', 'voucherdate(10)'],
+    ['mainvoucher_t', 'idx_mvt_c_number', 'c_number(40)'],
+    ['expensive_details', 'idx_ed_c_number', 'c_number(40)'],
+    ['expensive_details', 'idx_ed_trip_creation_id', 'trip_creation_id(20)'],
+    ['trip_created', 'idx_tc_c_number', 'c_number(40)'],
+    ['trip_created', 'idx_tc_voucher_number', 'voucher_number'],
+    ['trip_created', 'idx_tc_bus_date', 'bus_no(20), trip_date(10)'],
+    ['tripexpenses_data', 'idx_te_c_number', 'c_number(40)'],
+    ['tripexpenses_data', 'idx_te_trip_creation_id', 'trip_creation_id(20)'],
+    ['fuelentry_subt', 'idx_fes_lastinsert_id', 'lastinsert_id(20)'],
+    ['fuelentry_subt', 'idx_fes_c_number', 'c_number(40)'],
+    ['fuel_entry', 'idx_fe_c_number', 'c_number(40)'],
+    ['jobsheet_subt', 'idx_js_c_number', 'c_number(40)'],
+    ['laundrybill_subt', 'idx_lb_c_number', 'c_number(40)'],
+  ].forEach(function (spec) {
+    var table = spec[0], name = spec[1], cols = spec[2];
+    var firstCol = cols.split(/[\s(,]/)[0];
     sqldb.query(
-      "SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND column_name = 'c_number' AND seq_in_index = 1 LIMIT 1",
-      [table],
+      'SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ? AND seq_in_index = 1 LIMIT 1',
+      [table, firstCol],
       function (err, rows) {
         if (err || (rows && rows.length)) return;
-        sqldb.query('ALTER TABLE `' + table + '` ADD INDEX `' + name + '` (c_number(40))', function (e) {
-          if (e) console.error('ensureReferenceIndexes ' + table + ':', e.message);
+        sqldb.query('ALTER TABLE `' + table + '` ADD INDEX `' + name + '` (' + cols + ')', function (e) {
+          if (e) console.error('ensureLookupIndexes ' + table + '.' + firstCol + ':', e.message);
         });
       }
     );
@@ -7228,6 +7241,7 @@ exports.getsalaryreportMdl = function (data, callback) {
   var QRY_TO_EXEC = `SELECT x.person_type, x.person_id,
       CASE WHEN x.person_type = 'driver' THEN COALESCE(NULLIF(TRIM(d.nickname), ''), d.driver_name)
            ELSE h.helper_name END AS name,
+      CASE WHEN x.person_type = 'driver' THEN d.driver_name ELSE h.helper_name END AS dl_name,
       CASE WHEN x.person_type = 'driver' THEN d.driver_id_number ELSE h.helper_id_number END AS id_number,
       SUM(x.role = 'driver1' AND x.halt = 0) AS driver1_count,
       SUM(x.role = 'driver2' AND x.halt = 0) AS driver2_count,
@@ -7251,6 +7265,7 @@ exports.getsalaryreportMdl = function (data, callback) {
           person_id: r.person_id,
           id_number: r.id_number || '',
           name: r.name || ('#' + r.person_id),
+          dl_name: r.dl_name || '',
           driver1_count: Number(r.driver1_count) || 0,
           driver2_count: Number(r.driver2_count) || 0,
           totalduties: duties,
@@ -7287,6 +7302,11 @@ exports.getsalarymonthlyMdl = function (data, callback) {
     sqldb.query(QRY_TO_EXEC, src.params, function (err, rows) {
       if (err) return callback(err);
       var dRate = Number(rates.driver_duty_rate) || 0, hRate = Number(rates.helper_duty_rate) || 0;
+      sqldb.query(`SELECT ${SALARY_PERIOD_SQL} AS period, COUNT(DISTINCT t.id) AS changed_trips
+        FROM trip_edit_history h JOIN trip_created t ON t.id = h.trip_id
+        WHERE ${SALARY_CHANGE_WHERE} GROUP BY period`, [String(data.fromdate).slice(0, 10), String(data.todate).slice(0, 10)], function (cErr, cRows) {
+      var changed = {};
+      (cErr ? [] : cRows || []).forEach(function (c) { changed[c.period] = Number(c.changed_trips) || 0; });
       callback(null, (rows || []).map(function (r) {
         var d1 = Number(r.driver1_count) || 0, d2 = Number(r.driver2_count) || 0, hd = Number(r.helper_duties) || 0;
         return {
@@ -7299,9 +7319,41 @@ exports.getsalarymonthlyMdl = function (data, callback) {
           totalduties: d1 + d2 + hd,
           halts: Number(r.halts) || 0,
           amount: (d1 + d2) * dRate + hd * hRate,
+          changed_trips: changed[r.period] || 0,
         };
       }));
+      });
     });
+  });
+};
+
+// Crew changes (Driver 1 / Driver 2 / Helper) made to the approved trips of a
+// pay period, from the trip edit history: the salary sheet already counts the
+// edited crew, this says what changed, when and by whom.
+var SALARY_PERIOD_SQL = "DATE_FORMAT(CASE WHEN DAY(t.trip_date) >= 21 THEN DATE_ADD(DATE(t.trip_date), INTERVAL 1 MONTH) ELSE DATE(t.trip_date) END, '%Y-%m')";
+var SALARY_CHANGE_WHERE = "t.d_in = 0 AND t.admin_status = 1 AND t.trip_date BETWEEN ? AND ? AND h.changes_note REGEXP 'Driver 1:|Driver 2:|Helper:'";
+exports.getsalarychangesMdl = function (data, callback) {
+  var from = String(data.fromdate || '').slice(0, 10), to = String(data.todate || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return callback(new Error('fromdate and todate are required'));
+  sqldb.query(`SELECT h.id, h.trip_id, t.c_number, t.trip_date, t.bus_no, h.changes_note, h.changed_by_name, h.changed_at
+      FROM trip_edit_history h JOIN trip_created t ON t.id = h.trip_id
+      WHERE ${SALARY_CHANGE_WHERE}
+      ORDER BY h.changed_at DESC, h.id DESC`, [from, to], function (err, rows) {
+    if (err) return callback(err);
+    callback(null, (rows || []).map(function (r) {
+      // Only the crew lines; a note can also carry bus / route edits.
+      var lines = String(r.changes_note || '').split(/\r?\n/).filter(function (l) { return /^(Driver 1|Driver 2|Helper):/.test(l.trim()); });
+      var people = [];
+      lines.forEach(function (l) {
+        var m = l.match(/^\s*(Driver 1|Driver 2|Helper):\s*'(.*)'\s*->\s*'(.*)'\s*$/);
+        if (m) people.push({ role: m[1], from: m[2].trim(), to: m[3].trim() });
+      });
+      people = people.filter(function (p) { return p.from.toLowerCase() !== p.to.toLowerCase(); });
+      return {
+        id: r.id, trip_id: r.trip_id, c_number: r.c_number, trip_date: r.trip_date, bus_no: r.bus_no,
+        changes: people, changed_by_name: r.changed_by_name || '', changed_at: r.changed_at,
+      };
+    }).filter(function (r) { return r.changes.length > 0; }));
   });
 };
 
@@ -9600,7 +9652,7 @@ exports.getsearchdataMdl = function (data, callback) {
     LEFT JOIN mainvoucher_subt mv2
       ON mv.c_number = mv2.c_number AND mv2.d_in='0' AND mv2.ledger_id != mv.ledger_id
     LEFT JOIN mainmasterssubchildtwo mm ON mv2.ledger_id = mm.id
-    LEFT JOIN trip_created tc ON tc.voucher_number = mv.c_number AND tc.d_in = 0
+    LEFT JOIN trip_created tc ON tc.voucher_number = CONVERT(mv.c_number USING latin1) AND tc.d_in = 0
     -- Only approved vouchers reach the ledger report.
     WHERE mv.d_in='0' AND ${voucherHeaderApproved('mv')}
     ${transVoucher} ${ledgerVoucher}
@@ -10302,7 +10354,7 @@ exports.getdaybookreportsMdl = function (data, callback) {
   // offers, see getsearchdataMdl.
   const query1 = `SELECT * FROM expensive_details WHERE d_in = 0 AND ${tripRowsWithoutVoucher('')} AND DATE(i_ts) BETWEEN '${data.fromdate}' AND '${data.todate}' ORDER BY i_ts DESC;`;
   const query2 = `SELECT mv.*,
-      (SELECT MAX(tc.trip_date) FROM trip_created tc WHERE tc.voucher_number = mv.c_number AND tc.d_in = 0) AS trip_date
+      (SELECT MAX(tc.trip_date) FROM trip_created tc WHERE tc.voucher_number = CONVERT(mv.c_number USING latin1) AND tc.d_in = 0) AS trip_date
     FROM mainvoucher_subt mv WHERE mv.d_in = 0 AND mv.voucherdate BETWEEN '${data.fromdate}' AND '${data.todate}' ORDER BY mv.i_ts DESC;`;
   const query3 = `SELECT fe.*, fx.quantity_filled AS quantity, fx.price_per_liter AS rate, 'L' AS quantity_unit
     FROM fuelentry_subt fe LEFT JOIN fuel_entry fx ON fx.id = fe.lastinsert_id
