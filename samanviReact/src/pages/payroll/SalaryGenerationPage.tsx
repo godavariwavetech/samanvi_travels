@@ -98,11 +98,13 @@ export default function SalaryGenerationPage() {
         </h2>
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div className="md:col-span-2">
-            <Label>Pay Period <span className="text-red-500">*</span></Label>
+            <Label>
+              Pay Period <span className="text-red-500">*</span>
+              <span className="ml-2 font-normal text-slate-500">({formatDate(selected.fromdate)} to {formatDate(selected.todate)})</span>
+            </Label>
             <Select value={filter.period} onChange={(e) => setFilter({ ...filter, period: e.target.value })}>
               {periods.map((p, i) => <option key={p.key} value={p.key}>{p.label}{i === 0 ? ' (current)' : ''}</option>)}
             </Select>
-            <p className="text-xs text-slate-500 mt-1">{formatDate(selected.fromdate)} to {formatDate(selected.todate)}</p>
           </div>
           <div>
             <Label>Role</Label>
