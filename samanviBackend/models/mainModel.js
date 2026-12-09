@@ -118,6 +118,32 @@ function tripAuthJoin() {
 // ps.can_approve in a SELECT list, or a constant 0 while the column is missing.
 function approveSel(alias) { return approveCol.present ? alias + '.can_approve' : '0 AS can_approve'; }
 
+// Lookup indexes on voucher reference numbers (runs once on startup, skips any
+// already there). The trip list (/gettripceated1) looks up each trip's voucher
+// lines, expense lines and voucher status by c_number about a dozen times per
+// trip; with no index each lookup scanned the whole table, so the list took
+// 3-4 s and every Authorize / Edit waited that long to refresh. The columns are
+// TEXT, hence the 40-character prefix (reference numbers are far shorter).
+(function ensureReferenceIndexes() {
+  [
+    ['mainvoucher_subt', 'idx_mvs_c_number'],
+    ['mainvoucher_t', 'idx_mvt_c_number'],
+    ['expensive_details', 'idx_ed_c_number'],
+  ].forEach(function (pair) {
+    var table = pair[0], name = pair[1];
+    sqldb.query(
+      "SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND column_name = 'c_number' AND seq_in_index = 1 LIMIT 1",
+      [table],
+      function (err, rows) {
+        if (err || (rows && rows.length)) return;
+        sqldb.query('ALTER TABLE `' + table + '` ADD INDEX `' + name + '` (c_number(40))', function (e) {
+          if (e) console.error('ensureReferenceIndexes ' + table + ':', e.message);
+        });
+      }
+    );
+  });
+})();
+
 // Garage approval workflow schema migration (runs once on startup)
 (function initGarageWorkflow() {
   sqldb.query(`CREATE TABLE IF NOT EXISTS job_approval_stages (
