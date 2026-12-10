@@ -934,6 +934,32 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                   <DateRangePicker single max={today} from={tripDate} to={tripDate}
                     onChange={(r) => { if (r.fromdate) setTripDate(r.fromdate) }} />
                 </div>
+                {/* Trip count for the date on this tab: trips saved (van
+                    services merged into one driver's trip count once), how
+                    many of the tab's services they cover, and what is ready. */}
+                {(() => {
+                  const isVan = vehicleType === 'Van'
+                  const dayTrips = allTrips.filter((t) => String(t.trip_date ?? t.cts ?? '').split('T')[0] === tripDate
+                    && (String(t.vehicle_type ?? '') === 'van') === isVan)
+                  const halted = dayTrips.filter((t) => String(t.trip_run_status ?? '') === 'Halt').length
+                  const routes = isVan ? vanRoutes : busRoutes
+                  const covered = routes.filter((r) => existingByRoute[String(r.id)]).length
+                  const ready = isVan ? readyVanRows.length : filledRoutes.length + haltRoutes.length
+                  const chip = (label: string, value: number | string, cls: string) => (
+                    <div className={`rounded-xl border px-3 py-1.5 text-xs font-semibold ${cls}`}>
+                      {label}: <span className="text-sm font-black">{value}</span>
+                    </div>
+                  )
+                  return (
+                    <div className="flex items-center gap-2 flex-wrap pb-0.5">
+                      {chip(`${vehicleType} Trips`, dayTrips.length, 'border-blue-200 bg-blue-50 text-blue-700')}
+                      {chip('Running', dayTrips.length - halted, 'border-emerald-200 bg-emerald-50 text-emerald-700')}
+                      {chip('Halt', halted, 'border-amber-200 bg-amber-50 text-amber-700')}
+                      {chip('Services Done', `${covered} / ${routes.length}`, 'border-slate-200 bg-slate-50 text-slate-700')}
+                      {chip('Ready to Submit', ready, 'border-indigo-200 bg-indigo-50 text-indigo-700')}
+                    </div>
+                  )
+                })()}
                 {vehicleType === 'Bus' && (
                   <div className="max-w-xs">
                     <Label>Service For</Label>

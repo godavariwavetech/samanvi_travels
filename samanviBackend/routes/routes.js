@@ -382,6 +382,10 @@ router.post("/gettrialbalancereports",verifyToken,routcontroller.gettrialbalance
 router.post("/getsalaryreport",verifyToken,routcontroller.getsalaryreportCtrl);
 router.post("/getsalarymonthly",verifyToken,routcontroller.getsalarymonthlyCtrl);
 router.post("/getsalarychanges",verifyToken,routcontroller.getsalarychangesCtrl);
+router.post("/getsalarygenerated",verifyToken,require('../controllers/salaryCtrl').listCtrl);
+router.post("/generatesalary",verifyToken,require('../controllers/salaryCtrl').generateCtrl);
+router.post("/updatesalarygenerated",verifyToken,require('../controllers/salaryCtrl').updateCtrl);
+router.post("/deletesalarygenerated",verifyToken,require('../controllers/salaryCtrl').deleteCtrl);
 router.post("/getoldBalance",verifyToken,routcontroller.getoldBalanceCtrl);
 router.post("/getadvance",verifyToken,routcontroller.getadvanceCtrl);
 router.post("/sud",verifyToken,routcontroller.sudCtrl);

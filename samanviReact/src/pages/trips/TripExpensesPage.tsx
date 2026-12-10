@@ -173,6 +173,33 @@ const toLedgerObj = (item: any): LedgerObj => ({
   parent_subgroup_id: item.parent_subgroup_id, parent_subchild_id: item.parent_subchild_id, parent_grp_level: item.parent_grp_level,
 })
 
+// Ledger lines of a trip ('|' separated names and amounts from the list query)
+// as one column: name and amount per line, a dash while nothing is filed.
+function ledgerLines(r: any, side: 'debit' | 'credit') {
+  const names = String(r[`${side}_lines_names`] ?? '').split('|')
+  const amounts = String(r[`${side}_lines_amounts`] ?? '').split('|')
+  return names.map((name, i) => ({ name: name.trim(), amount: Number(amounts[i]) || 0 })).filter((l) => l.name)
+}
+function ledgerLinesColumn(label: string, side: 'debit' | 'credit'): Column {
+  return {
+    label, key: `${side}_ledgers`, filterable: true,
+    render: (_v, r: any) => {
+      const lines = ledgerLines(r, side)
+      if (!lines.length) return <span className="text-slate-300">—</span>
+      return (
+        <div className="space-y-0.5 min-w-[9rem]">
+          {lines.map((l, i) => (
+            <div key={i} className="flex justify-between gap-3 text-xs">
+              <span className={side === 'debit' ? 'text-slate-700' : 'text-emerald-700 font-medium'}>{l.name}</span>
+              <span className="font-semibold text-slate-600">₹{l.amount.toLocaleString('en-IN')}</span>
+            </div>
+          ))}
+        </div>
+      )
+    },
+  }
+}
+
 export default function TripExpensesPage() {
   const qc = useQueryClient()
   // Approve is granted on Trip Approvals, not on this page.
@@ -285,6 +312,8 @@ export default function TripExpensesPage() {
   // A new trip goes to Trip Approvals to be authorized first; it appears here
   // once authorized, ready for its expense.
   const trips: any[] = (listData?.data ?? []).filter((t: any) => !awaitingAuthorizationBeforeExpense(t))
+    // Ledger names as arrays so the Debit / Credit Ledgers column filters list each ledger.
+    .map((t: any) => ({ ...t, debit_ledgers: ledgerLines(t, 'debit').map((l) => l.name), credit_ledgers: ledgerLines(t, 'credit').map((l) => l.name) }))
   const isVan = (t: any) => String(t.vehicle_type ?? '').toLowerCase() === 'van'
   const isFiled = (t: any) => Number(t.status) === 1
   const vehicleTrips = vehicleTab === 'Van' ? trips.filter(isVan) : trips.filter((t) => !isVan(t))
@@ -1835,20 +1864,10 @@ export default function TripExpensesPage() {
     // expense is filed these are its figures; before that they are the service
     // route's rates for the seats that are held (marked "expected"), since a trip
     // with nothing filed has no amounts of its own yet.
-    {
-      label: 'Paid To', key: 'paid_to_name', filterable: true,
-      render: (v, r: any) => {
-        const name = String(v ?? '').trim()
-        if (!name) return <span className="text-slate-300">—</span>
-        const { share, filed } = paidToAmounts(r)
-        return (
-          <div>
-            <div className="text-sm">{name}</div>
-            {share > 0 && <div className="text-xs font-semibold text-slate-600">₹{share.toLocaleString('en-IN')}{!filed && <span className="font-normal text-slate-400 italic"> expected</span>}</div>}
-          </div>
-        )
-      },
-    },
+    // The ledgers the filed expense posts to, in place of the old Paid To
+    // column: each Debit / Credit line with its amount.
+    ledgerLinesColumn('Debit Ledgers', 'debit'),
+    ledgerLinesColumn('Credit Ledgers', 'credit'),
     // Others: payments with no payee of their own are now shown in the Others
     // column above (next to Conductor), so this separate column is removed.
     {
@@ -1901,6 +1920,7 @@ export default function TripExpensesPage() {
         )
       },
     },
+    col('debit_ledgers'), col('credit_ledgers'),
     {
       // The van's booking amount (hire charge / opting driver pay), with the
       // filed expense beneath once there is one.

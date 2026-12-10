@@ -1,0 +1,299 @@
+// Generated salaries (Payroll > Salary Generation).
+//
+// The salary sheet itself is live (getsalaryreportMdl counts approved trips).
+// Ticking employees on it and pressing Generate saves one salary_generated row
+// per employee for the pay period, with its own reference number in the trip
+// style: S<YYMMDD><NNN>, the date part being the day it was generated. A row
+// keeps what was generated - trips, duties, halts, rate, duty amount - plus the
+// amounts typed in (arrears / bonus added, advances / deductions taken off) and
+// remarks: Final Amount = Duty Amount + Arrears - Advances.
+//
+// Trips can still change after a salary was generated (a crew swap, a trip
+// approved late or re-opened). Every read compares each generated row with the
+// live sheet and with the crew edits made since it was generated, and flags
+// the row so the page can say so; Refresh pulls the live counts into the row.
+// An employee is generated once per period; delete the row to generate again.
+// A Paid row is locked.
+var sqldb = require('../config/dbconnect');
+var refnum = require('../utils/refnumber');
+var moment = require('moment');
+
+sqldb.query(`CREATE TABLE IF NOT EXISTS salary_generated (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  c_number VARCHAR(20) NOT NULL,
+  period VARCHAR(7) NOT NULL,
+  fromdate DATE NOT NULL,
+  todate DATE NOT NULL,
+  person_type VARCHAR(10) NOT NULL,
+  person_id INT NOT NULL,
+  name VARCHAR(200) DEFAULT NULL,
+  dl_name VARCHAR(200) DEFAULT NULL,
+  id_number VARCHAR(60) DEFAULT NULL,
+  is_van TINYINT NOT NULL DEFAULT 0,
+  trips INT NOT NULL DEFAULT 0,
+  duties INT NOT NULL DEFAULT 0,
+  halts INT NOT NULL DEFAULT 0,
+  rate DECIMAL(12,2) NOT NULL DEFAULT 0,
+  duty_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+  arrears DECIMAL(12,2) NOT NULL DEFAULT 0,
+  advances DECIMAL(12,2) NOT NULL DEFAULT 0,
+  final_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+  remarks TEXT,
+  status VARCHAR(20) NOT NULL DEFAULT 'Generated',
+  generated_by_id INT DEFAULT NULL,
+  generated_by_name VARCHAR(150) DEFAULT NULL,
+  generated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  refreshed_at TIMESTAMP NULL DEFAULT NULL,
+  updated_by_name VARCHAR(150) DEFAULT NULL,
+  edit_reason TEXT,
+  updated_at TIMESTAMP NULL DEFAULT NULL,
+  paid_by_name VARCHAR(150) DEFAULT NULL,
+  paid_at TIMESTAMP NULL DEFAULT NULL,
+  d_in TINYINT NOT NULL DEFAULT 0,
+  deleted_by_name VARCHAR(150) DEFAULT NULL,
+  deleted_at TIMESTAMP NULL DEFAULT NULL,
+  KEY idx_sg_period (period, d_in),
+  KEY idx_sg_person (person_type, person_id),
+  KEY idx_sg_cnumber (c_number)
+)`, function (err) { if (err) console.log('[DB] salary_generated migration:', err.message); });
+
+// Times use the database clock (NOW / CURRENT_TIMESTAMP), the same clock that
+// stamps trip_edit_history.changed_at, so "edited after generation" compares like with like.
+var money = function (v) { var n = Number(v); return isFinite(n) ? Math.round(n * 100) / 100 : 0; };
+var norm = function (v) { return String(v == null ? '' : v).trim().replace(/\s+/g, ' ').toLowerCase(); };
+// A driver whose name carries the word VD (e.g. "VD Karre Babu") is a van driver.
+var isVanName = function () {
+  for (var i = 0; i < arguments.length; i++) if (/(^|[^a-z])vd([^a-z]|$)/i.test(String(arguments[i] || ''))) return true;
+  return false;
+};
+exports.isVanName = isVanName;
+
+function mainModel() { return require('./mainModel'); }
+
+// Period '2026-12' = 21 Nov 2026 .. 20 Dec 2026.
+function periodDates(period) {
+  var m = /^(\d{4})-(\d{2})$/.exec(String(period || ''));
+  if (!m) return null;
+  var end = moment(period + '-20', 'YYYY-MM-DD', true);
+  if (!end.isValid()) return null;
+  var start = end.clone().subtract(1, 'month').date(21);
+  return { fromdate: start.format('YYYY-MM-DD'), todate: end.format('YYYY-MM-DD') };
+}
+exports.periodDates = periodDates;
+
+function userName(auth, cb) {
+  var id = Number(auth && auth.usid);
+  if (!Number.isSafeInteger(id) || id <= 0) return cb(new Error('Invalid user'));
+  sqldb.query('SELECT id, name FROM users WHERE id = ? AND d_in = 0', [id], function (err, rows) {
+    if (err) return cb(err);
+    if (!rows || !rows.length) return cb(new Error('Active user not found'));
+    cb(null, { id: rows[0].id, name: rows[0].name });
+  });
+}
+
+// Live sheet rows for a period, keyed person_type|person_id.
+function liveSheet(dates, cb) {
+  mainModel().getsalaryreportMdl({ fromdate: dates.fromdate, todate: dates.todate, role: '' }, function (err, rows) {
+    if (err) return cb(err);
+    var map = {};
+    (rows || []).forEach(function (r) { map[r.person_type + '|' + r.person_id] = r; });
+    cb(null, map);
+  });
+}
+
+var amountsOf = function (live, arrears, advances) {
+  var duties = live ? Number(live.totalduties) || 0 : 0;
+  var halts = live ? Number(live.halts) || 0 : 0;
+  var dutyAmount = live ? money(live.amount) : 0;
+  return {
+    trips: duties + halts, duties: duties, halts: halts,
+    rate: live ? money(live.rate) : 0, duty_amount: dutyAmount,
+    final_amount: money(dutyAmount + money(arrears) - money(advances)),
+  };
+};
+
+// List generated salaries (one period, or all), each compared with the live
+// sheet and with crew edits made after it was generated.
+exports.listMdl = function (data, callback) {
+  var where = 'd_in = 0', params = [];
+  if (data.period) { where += ' AND period = ?'; params.push(String(data.period)); }
+  sqldb.query('SELECT * FROM salary_generated WHERE ' + where + ' ORDER BY period DESC, id DESC', params, function (err, rows) {
+    if (err) return callback(err);
+    rows = rows || [];
+    var periods = Array.from(new Set(rows.map(function (r) { return r.period; })));
+    var live = {}, changes = {};
+    var i = 0;
+    (function next() {
+      if (i >= periods.length) return finish();
+      var p = periods[i++], dates = periodDates(p);
+      if (!dates) return next();
+      liveSheet(dates, function (lErr, map) {
+        if (lErr) return callback(lErr);
+        live[p] = map;
+        mainModel().getsalarychangesMdl(dates, function (cErr, list) {
+          if (cErr) return callback(cErr);
+          changes[p] = list || [];
+          next();
+        });
+      });
+    })();
+    function finish() {
+      callback(null, rows.map(function (r) {
+        var lv = (live[r.period] || {})[r.person_type + '|' + r.person_id];
+        var liveDuties = lv ? Number(lv.totalduties) || 0 : 0;
+        var liveHalts = lv ? Number(lv.halts) || 0 : 0;
+        var liveAmount = lv ? money(lv.amount) : 0;
+        var since = moment(r.refreshed_at || r.generated_at);
+        var names = [norm(r.name), norm(r.dl_name)].filter(Boolean);
+        var kind = r.person_type === 'helper' ? 'helper' : 'driver';
+        var edits = [];
+        (changes[r.period] || []).forEach(function (c) {
+          if (!moment(c.changed_at).isAfter(since)) return;
+          (c.changes || []).forEach(function (p) {
+            var pk = p.role === 'Helper' ? 'helper' : 'driver';
+            if (pk !== kind) return;
+            if (names.indexOf(norm(p.from)) >= 0 || names.indexOf(norm(p.to)) >= 0) {
+              edits.push({ c_number: c.c_number, trip_date: c.trip_date, role: p.role, from: p.from, to: p.to, changed_by_name: c.changed_by_name, changed_at: c.changed_at });
+            }
+          });
+        });
+        var countsChanged = liveDuties !== Number(r.duties) || liveHalts !== Number(r.halts) || liveAmount !== money(r.duty_amount);
+        return Object.assign({}, r, {
+          live_duties: liveDuties, live_halts: liveHalts, live_amount: liveAmount,
+          counts_changed: countsChanged, edits_after: edits,
+          needs_attention: countsChanged || edits.length > 0,
+        });
+      }));
+    }
+  });
+};
+
+var generatingPeriods = new Set();
+
+// Generate: rows = [{ person_type, person_id, arrears, advances, remarks }].
+// Counts are taken from the live sheet here, never from the browser.
+exports.generateMdl = function (auth, data, callback) {
+  var period = String(data.period || '');
+  var dates = periodDates(period);
+  if (!dates) return callback(null, { status: 400, message: 'Pick a pay period' });
+  var picked = Array.isArray(data.rows) ? data.rows.filter(function (r) { return r && r.person_type && r.person_id; }) : [];
+  if (!picked.length) return callback(null, { status: 400, message: 'Tick at least one employee to generate' });
+  for (var k = 0; k < picked.length; k++) {
+    if (money(picked[k].arrears) < 0 || money(picked[k].advances) < 0) return callback(null, { status: 400, message: 'Arrears and advances cannot be negative' });
+  }
+  // One Generate per period at a time: the duplicate check below and the
+  // insert are not atomic, so a second request waits its turn to be refused.
+  if (generatingPeriods.has(period)) return callback(null, { status: 409, message: 'Salaries for this period are being generated right now. Try again in a moment.' });
+  generatingPeriods.add(period);
+  var done_ = callback;
+  callback = function (err, out) { generatingPeriods.delete(period); done_(err, out); };
+  userName(auth, function (uErr, user) {
+    if (uErr) return callback(uErr);
+    sqldb.query('SELECT person_type, person_id, name, c_number FROM salary_generated WHERE period = ? AND d_in = 0', [period], function (dErr, done) {
+      if (dErr) return callback(dErr);
+      var already = {};
+      (done || []).forEach(function (d) { already[d.person_type + '|' + d.person_id] = d; });
+      var dup = picked.filter(function (r) { return already[r.person_type + '|' + r.person_id]; });
+      if (dup.length) {
+        var d0 = already[dup[0].person_type + '|' + dup[0].person_id];
+        return callback(null, { status: 409, message: (d0.name || 'An employee') + ' is already generated for this period (' + d0.c_number + ')' + (dup.length > 1 ? ' and ' + (dup.length - 1) + ' more' : '') + '. Delete it first to generate again.' });
+      }
+      liveSheet(dates, function (lErr, map) {
+        if (lErr) return callback(lErr);
+        var missing = picked.filter(function (r) { return !map[r.person_type + '|' + r.person_id]; });
+        if (missing.length) return callback(null, { status: 400, message: 'Some ticked employees have no approved trips in this period any more. Reload the sheet and try again.' });
+        sqldb.getConnection(function (cErr, conn) {
+          if (cErr) return callback(cErr);
+          conn.beginTransaction(function (tErr) {
+            if (tErr) { conn.release(); return callback(tErr); }
+            // Lock the series while minting so two Generates cannot take the same numbers.
+            conn.query("SELECT id FROM salary_generated WHERE c_number LIKE ? FOR UPDATE", ['S' + refnum.datePart(null) + '%'], function (lkErr) {
+              if (lkErr) return conn.rollback(function () { conn.release(); callback(lkErr); });
+              refnum.nextRefNumbers(conn, 'salary_generated', 'S', null, picked.length, function (nErr, numbers) {
+                if (nErr) return conn.rollback(function () { conn.release(); callback(nErr); });
+                var values = picked.map(function (r, idx) {
+                  var lv = map[r.person_type + '|' + r.person_id];
+                  var a = amountsOf(lv, r.arrears, r.advances);
+                  return [numbers[idx], period, dates.fromdate, dates.todate, lv.person_type, Number(lv.person_id), lv.name, lv.dl_name, lv.id_number,
+                    isVanName(lv.name, lv.dl_name) ? 1 : 0, a.trips, a.duties, a.halts, a.rate, a.duty_amount, money(r.arrears), money(r.advances), a.final_amount,
+                    String(r.remarks || '').slice(0, 2000), 'Generated', user.id, user.name];
+                });
+                conn.query(`INSERT INTO salary_generated (c_number, period, fromdate, todate, person_type, person_id, name, dl_name, id_number,
+                    is_van, trips, duties, halts, rate, duty_amount, arrears, advances, final_amount, remarks, status, generated_by_id, generated_by_name) VALUES ?`,
+                  [values], function (iErr) {
+                    if (iErr) return conn.rollback(function () { conn.release(); callback(iErr); });
+                    conn.commit(function (cmErr) {
+                      conn.release();
+                      if (cmErr) return callback(cmErr);
+                      callback(null, { status: 200, message: picked.length + ' salar' + (picked.length === 1 ? 'y' : 'ies') + ' generated', numbers: numbers });
+                    });
+                  });
+              });
+            });
+          });
+        });
+      });
+    });
+  });
+};
+
+// Edit the typed amounts / remarks, optionally pulling the live counts in
+// (refresh), or mark the salary Paid. A Paid row cannot change.
+exports.updateMdl = function (auth, data, callback) {
+  var id = Number(data.id);
+  if (!id) return callback(null, { status: 400, message: 'Salary not found' });
+  userName(auth, function (uErr, user) {
+    if (uErr) return callback(uErr);
+    sqldb.query('SELECT * FROM salary_generated WHERE id = ? AND d_in = 0', [id], function (err, rows) {
+      if (err) return callback(err);
+      var row = rows && rows[0];
+      if (!row) return callback(null, { status: 404, message: 'Salary not found' });
+      if (row.status === 'Paid') return callback(null, { status: 409, message: row.c_number + ' is already paid and cannot be changed' });
+      if (data.action === 'pay') {
+        return sqldb.query("UPDATE salary_generated SET status = 'Paid', paid_by_name = ?, paid_at = NOW() WHERE id = ? AND d_in = 0", [user.name, id], function (pErr) {
+          if (pErr) return callback(pErr);
+          callback(null, { status: 200, message: row.c_number + ' marked as paid' });
+        });
+      }
+      var arrears = data.arrears === undefined ? row.arrears : money(data.arrears);
+      var advances = data.advances === undefined ? row.advances : money(data.advances);
+      if (arrears < 0 || advances < 0) return callback(null, { status: 400, message: 'Arrears and advances cannot be negative' });
+      var remarks = data.remarks === undefined ? row.remarks : String(data.remarks || '').slice(0, 2000);
+      var save = function (counts) {
+        var a = counts || { trips: row.trips, duties: row.duties, halts: row.halts, rate: row.rate, duty_amount: money(row.duty_amount) };
+        var finalAmount = money(money(a.duty_amount) + money(arrears) - money(advances));
+        var sql = 'UPDATE salary_generated SET trips = ?, duties = ?, halts = ?, rate = ?, duty_amount = ?, arrears = ?, advances = ?, final_amount = ?, remarks = ?, updated_by_name = ?, updated_at = NOW(), edit_reason = COALESCE(?, edit_reason)' +
+          (counts ? ', refreshed_at = NOW()' : '') + ' WHERE id = ? AND d_in = 0';
+        var params = [a.trips, a.duties, a.halts, a.rate, a.duty_amount, arrears, advances, finalAmount, remarks, user.name, data.reason ? String(data.reason).slice(0, 2000) : null, id];
+        sqldb.query(sql, params, function (sErr) {
+          if (sErr) return callback(sErr);
+          callback(null, { status: 200, message: row.c_number + (counts ? ' refreshed with the latest trips' : ' updated') });
+        });
+      };
+      if (!data.refresh) return save(null);
+      var dates = periodDates(row.period);
+      liveSheet(dates, function (lErr, map) {
+        if (lErr) return callback(lErr);
+        var lv = map[row.person_type + '|' + row.person_id];
+        save(amountsOf(lv, arrears, advances));
+      });
+    });
+  });
+};
+
+exports.deleteMdl = function (auth, data, callback) {
+  var id = Number(data.id);
+  userName(auth, function (uErr, user) {
+    if (uErr) return callback(uErr);
+    sqldb.query('SELECT c_number, status FROM salary_generated WHERE id = ? AND d_in = 0', [id], function (err, rows) {
+      if (err) return callback(err);
+      var row = rows && rows[0];
+      if (!row) return callback(null, { status: 404, message: 'Salary not found' });
+      if (row.status === 'Paid') return callback(null, { status: 409, message: row.c_number + ' is already paid and cannot be deleted' });
+      sqldb.query('UPDATE salary_generated SET d_in = 1, deleted_by_name = ?, deleted_at = NOW() WHERE id = ?', [user.name, id], function (dErr) {
+        if (dErr) return callback(dErr);
+        callback(null, { status: 200, message: row.c_number + ' deleted' });
+      });
+    });
+  });
+};

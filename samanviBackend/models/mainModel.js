@@ -3150,6 +3150,26 @@ exports.getcollectiondataondatesMdl = function (data, callback) {
   else return dbutil.execQuery(sqldb, QRY_TO_EXEC, cntxtDtls);
 };
 
+// Every Debit / Credit ledger line of a trip with its amount, '|' separated in
+// the same order: the trip's voucher lines when it has one, otherwise the rows
+// its expense filed in expensive_details. Shared by the trip lists.
+var TRIP_LEDGER_LINES_SQL = `COALESCE(
+    (SELECT GROUP_CONCAT(x.expensives ORDER BY x.id SEPARATOR '|') FROM mainvoucher_subt x WHERE x.c_number = t.voucher_number AND x.account_type LIKE 'Debit%' AND x.d_in = 0),
+    (SELECT GROUP_CONCAT(e.expensives ORDER BY e.id SEPARATOR '|') FROM expensive_details e WHERE e.c_number = t.c_number AND e.account_type LIKE 'Debit%' AND e.d_in = 0)
+  ) AS debit_lines_names,
+  COALESCE(
+    (SELECT GROUP_CONCAT(x.amount ORDER BY x.id SEPARATOR '|') FROM mainvoucher_subt x WHERE x.c_number = t.voucher_number AND x.account_type LIKE 'Debit%' AND x.d_in = 0),
+    (SELECT GROUP_CONCAT(e.amount ORDER BY e.id SEPARATOR '|') FROM expensive_details e WHERE e.c_number = t.c_number AND e.account_type LIKE 'Debit%' AND e.d_in = 0)
+  ) AS debit_lines_amounts,
+  COALESCE(
+    (SELECT GROUP_CONCAT(x.expensives ORDER BY x.id SEPARATOR '|') FROM mainvoucher_subt x WHERE x.c_number = t.voucher_number AND x.account_type LIKE 'Credit%' AND x.d_in = 0),
+    (SELECT GROUP_CONCAT(e.expensives ORDER BY e.id SEPARATOR '|') FROM expensive_details e WHERE e.c_number = t.c_number AND e.account_type LIKE 'Credit%' AND e.d_in = 0)
+  ) AS credit_lines_names,
+  COALESCE(
+    (SELECT GROUP_CONCAT(x.amount ORDER BY x.id SEPARATOR '|') FROM mainvoucher_subt x WHERE x.c_number = t.voucher_number AND x.account_type LIKE 'Credit%' AND x.d_in = 0),
+    (SELECT GROUP_CONCAT(COALESCE(e.credit_amount, e.amount) ORDER BY e.id SEPARATOR '|') FROM expensive_details e WHERE e.c_number = t.c_number AND e.account_type LIKE 'Credit%' AND e.d_in = 0)
+  ) AS credit_lines_amounts,`;
+
 exports.getexpensesMdl = function (data, callback) {
   var cntxtDtls = "in getexpensesMdl";
   var date = moment().utcOffset("+05:30").format("YYYY-MM-DD ");
@@ -3183,6 +3203,7 @@ exports.getexpensesMdl = function (data, callback) {
        AND LOWER(REPLACE(ed_p.expensives, ' ', '')) REGEXP '^parking')
   ) AS exp_parking,
   te.id AS exp_row_id,
+  ${TRIP_LEDGER_LINES_SQL}
   -- Extra debit line items (e.g. Wheel Alignment) — everything except the
   -- standard Betas, Salaries and Parking rows, returned as "Name:amount|..." so
   -- the frontend can split and display each one by name.
@@ -3685,6 +3706,7 @@ exports.getexpensesfiltere = function (data, callback) {
        AND LOWER(REPLACE(ed_p.expensives, ' ', '')) REGEXP '^parking')
   ) AS exp_parking,
   te.id AS exp_row_id,
+  ${TRIP_LEDGER_LINES_SQL}
   -- Extra debit line items (e.g. Wheel Alignment) — everything except the
   -- standard Betas, Salaries and Parking rows, returned as "Name:amount|..." so
   -- the frontend can split and display each one by name.
@@ -7276,6 +7298,8 @@ exports.getsalaryreportMdl = function (data, callback) {
           id_number: r.id_number || '',
           name: r.name || ('#' + r.person_id),
           dl_name: r.dl_name || '',
+          // "VD" in the name marks a van driver (e.g. "VD Karre Babu").
+          is_van: r.person_type === 'driver' && require('./salaryModel').isVanName(r.name, r.dl_name),
           driver1_count: Number(r.driver1_count) || 0,
           driver2_count: Number(r.driver2_count) || 0,
           totalduties: duties,
