@@ -4,7 +4,7 @@ import { motion } from 'motion/react'
 import { Calculator, Search, Users, TrendingUp, Wallet, PauseCircle, CalendarRange, History, AlertTriangle, Bell, FileCheck2, RefreshCw, X, Save } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { GlassCard, Button, Select, Label, Input, DataTable, Badge, PageHeader, FormModal, useEditReason } from '@/components/shared'
+import { GlassCard, Button, Select, Label, Input, DataTable, Badge, PageHeader, FormModal, useEditReason, TopNavTabs } from '@/components/shared'
 import type { Column } from '@/components/shared'
 import { payrollService } from '@/services/payroll.service'
 import { formatDate, formatDateTime, todayISO } from '@/lib/utils'
@@ -206,6 +206,7 @@ export default function SalaryGenerationPage() {
   const [monthFilters, setMonthFilters] = useState<Record<string, string[]>>({})
   const [generatedFilters, setGeneratedFilters] = useState<Record<string, string[]>>({})
   const [genPeriod, setGenPeriod] = useState<string>('')
+  const [tab, setTab] = useState<string>('Salary Sheet')
   const [inputs, setInputs] = useState<Record<string, SalaryInputs>>({})
   const [picked, setPicked] = useState<any[]>([])
   const [editing, setEditing] = useState<any | null>(null)
@@ -315,6 +316,7 @@ export default function SalaryGenerationPage() {
     setInputs({})
     setApplied({ fromdate: selected.fromdate, todate: selected.todate, role: filter.role, label: selected.label, key: selected.key })
     setGenPeriod(selected.key)
+    setTab('Salary Sheet')
   }
 
   const refreshGenerated = () => qc.invalidateQueries({ queryKey: ['salary-generated'] })
@@ -331,7 +333,11 @@ export default function SalaryGenerationPage() {
     }),
     onSuccess: (res) => {
       if (res?.status !== 200) { toast.error(res?.message || 'Failed to generate salaries'); return }
-      toast.success(`${res.message}: ${(res.numbers ?? []).join(', ')}`)
+      // One short line however many were generated: the count and the S range.
+      const nums: string[] = res.numbers ?? []
+      toast.success(nums.length > 1 ? `${res.message} (${nums[0]} – ${nums[nums.length - 1]})` : `${res.message}${nums[0] ? ` (${nums[0]})` : ''}`)
+      setGenPeriod(applied?.key ?? '')
+      setTab('Salary Payments')
       setInputs((prev) => { const next = { ...prev }; picked.forEach((r) => { delete next[personKey(r)] }); return next })
       setPicked([])
       refreshGenerated()
@@ -412,7 +418,7 @@ export default function SalaryGenerationPage() {
                     )}
                   </li>
                 ))}
-                {attention.length > 8 && <li className="text-red-700">…and {attention.length - 8} more (marked Changed in Generated Salaries below)</li>}
+                {attention.length > 8 && <li className="text-red-700">…and {attention.length - 8} more (marked Changed on the Salary Payments tab)</li>}
               </ul>
             </div>
           </div>
@@ -458,6 +464,14 @@ export default function SalaryGenerationPage() {
         </p>
       </GlassCard>
 
+      <TopNavTabs
+        tabs={['Salary Sheet', 'Salary Payments', 'Crew Changes', 'Month-wise Report']}
+        activeTab={tab}
+        onChange={setTab}
+        counts={{ 'Salary Sheet': list.length, 'Salary Payments': shownGenerated.length, 'Crew Changes': changes.length, 'Month-wise Report': months.length }}
+      />
+
+      {tab === 'Salary Sheet' && (<>
       {applied && list.length > 0 && (
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
           {[
@@ -486,7 +500,7 @@ export default function SalaryGenerationPage() {
           <div>
             <strong>{changedTrips} trip{changedTrips === 1 ? '' : 's'}</strong> in this period had the crew changed after the trip was created
             ({changes.length} change{changes.length === 1 ? '' : 's'}). The sheet already counts the updated crew; employees affected are marked
-            <span className="mx-1"><Badge variant="warning">Changed</Badge></span>and every change is listed in <strong>Crew Changes</strong> below.
+            <span className="mx-1"><Badge variant="warning">Changed</Badge></span>and every change is listed on the <strong>Crew Changes</strong> tab.
           </div>
         </div>
       )}
@@ -509,6 +523,8 @@ export default function SalaryGenerationPage() {
           columnFilters={columnFilters}
           onColumnFilterChange={(k, v) => setColumnFilters((prev) => ({ ...prev, [k]: v }))}
           footer={sheetFooter}
+          paginated
+          pageSize={50}
           icon={<Calculator className="w-5 h-5 text-emerald-500" />}
         />
       )}
@@ -520,9 +536,37 @@ export default function SalaryGenerationPage() {
         </GlassCard>
       )}
 
+      </>)}
+
+      {tab === 'Salary Payments' && (<>
+      {(() => {
+        const paid = shownGenerated.filter((r) => r.status === 'Paid')
+        const cards = [
+          { label: 'Salaries', value: shownGenerated.length, icon: FileCheck2, color: 'from-blue-500 to-indigo-500' },
+          { label: 'Pending (Generated)', value: shownGenerated.length - paid.length, icon: PauseCircle, color: 'from-amber-400 to-orange-500' },
+          { label: 'Paid', value: paid.length, icon: Users, color: 'from-emerald-400 to-teal-500' },
+          { label: 'Total Final Amount', value: rupees(sumOf(shownGenerated, 'final_amount')), icon: Wallet, color: 'from-sky-400 to-blue-500' },
+          { label: 'Paid Amount', value: rupees(sumOf(paid, 'final_amount')), icon: Wallet, color: 'from-emerald-500 to-green-600' },
+        ]
+        return (
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+            {cards.map((c) => (
+              <GlassCard key={c.label} className="p-4 flex items-center gap-3">
+                <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${c.color} flex items-center justify-center flex-shrink-0`}>
+                  <c.icon className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <div className="text-xl font-black text-slate-800">{c.value}</div>
+                  <div className="text-xs text-slate-500 font-semibold">{c.label}</div>
+                </div>
+              </GlassCard>
+            ))}
+          </div>
+        )
+      })()}
       {/* Generated salaries: S reference numbers, editable until paid. */}
       <DataTable
-        title={`Generated Salaries${genPeriod ? ` — ${periodLabel(genPeriod)}` : ' (all periods)'}`}
+        title={`Salary Payments${genPeriod ? ` — ${periodLabel(genPeriod)}` : ' (all periods)'}`}
         columns={generatedCols}
         data={shownGenerated}
         loading={genLoading}
@@ -546,10 +590,15 @@ export default function SalaryGenerationPage() {
         columnFilters={generatedFilters}
         onColumnFilterChange={(k, v) => setGeneratedFilters((prev) => ({ ...prev, [k]: v }))}
         footer={generatedFooter}
+        paginated
+        pageSize={50}
         icon={<FileCheck2 className="w-5 h-5 text-blue-500" />}
       />
 
-      {applied && (
+      </>)}
+
+      {tab === 'Crew Changes' && (<>
+      {applied ? (
         <DataTable
           title={`Crew Changes — ${applied.label} (${changes.length})`}
           columns={changeCols}
@@ -558,8 +607,12 @@ export default function SalaryGenerationPage() {
           actions={[]}
           icon={<History className="w-5 h-5 text-amber-500" />}
         />
+      ) : (
+        <GlassCard className="p-10 text-center text-slate-500">Pick a pay period and click <strong>Show Sheet</strong> to see its crew changes.</GlassCard>
       )}
+      </>)}
 
+      {tab === 'Month-wise Report' && (<>
       {/* Always shown: every pay period, whatever is picked above. */}
       <DataTable
         title="Month-wise Salary Report (all pay periods)"
@@ -572,6 +625,8 @@ export default function SalaryGenerationPage() {
         footer={monthFooter}
         icon={<CalendarRange className="w-5 h-5 text-emerald-500" />}
       />
+
+      </>)}
 
       {editing && (
         <FormModal size="lg">
