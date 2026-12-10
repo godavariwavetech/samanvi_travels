@@ -2401,6 +2401,9 @@ exports.deleteexpensesdataCtrl = function (req, res) {
   });
 };
 
+// Trip numbers whose expense is being filed right now (see addexpensesdetails).
+var expenseFilingsInFlight = new Set();
+
 // exports.addexpensesdetails = function (req, res) {
 //   appmdl.adddiagnoptntDtsmmdl(req.body, function (err, results) {
 //     if (err || !results || !results.insertId) {
@@ -2462,6 +2465,22 @@ exports.addexpensesdetails = function (req, res) {
   let c_id = data.c_id;
   const c_number = data.c_number;
   console.log(data, c_id, c_number, "addc_number");
+  // One filing per trip. A double click (or a retry while the first request
+  // was still running) used to insert the ledger lines twice. The in-memory
+  // set covers two requests arriving together; the DB check covers the rest.
+  var filingKey = String(c_number || '');
+  if (!filingKey) return res.send({ status: 400, message: "Trip number missing" });
+  if (expenseFilingsInFlight.has(filingKey)) {
+    return res.send({ status: 409, message: "This expense is already being saved" });
+  }
+  expenseFilingsInFlight.add(filingKey);
+  res.on('finish', function () { expenseFilingsInFlight.delete(filingKey); });
+  res.on('close', function () { expenseFilingsInFlight.delete(filingKey); });
+  appmdl.tripExpenseAlreadyFiledMdl(filingKey, function (dupErr, alreadyFiled) {
+  if (dupErr) { res.status(500).send("Server Error"); return; }
+  if (alreadyFiled) {
+    return res.send({ status: 409, message: "The expense for trip " + filingKey + " is already filed. Use Edit to change it." });
+  }
   appmdl.adddiagnoptntDtsmmdl(
     c_id,
     c_number,
@@ -2538,6 +2557,7 @@ exports.addexpensesdetails = function (req, res) {
       );
     }
   );
+  });
   // });
 };
 

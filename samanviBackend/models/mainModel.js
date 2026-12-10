@@ -5388,6 +5388,16 @@ exports.updateadddiagnoptntDtsmmdl = function (c_id, c_number, data, callback) {
   } else return dbutil.execQuery(sqldb, QRY_TO_EXEC, cntxtDtls);
 };
 
+// Whether the trip already has a live expense filing (header in
+// tripexpenses_data or ledger lines in expensive_details). /addexpensesdetails
+// only ever inserts, so a second Submit used to file the lines a second time.
+exports.tripExpenseAlreadyFiledMdl = function (c_number, callback) {
+  dbutil.execupdateQuery(sqldb,
+    "SELECT (SELECT COUNT(*) FROM tripexpenses_data WHERE c_number = ? AND d_in = 0) + (SELECT COUNT(*) FROM expensive_details WHERE c_number = ? AND d_in = 0) AS n",
+    [String(c_number || ''), String(c_number || '')], "in tripExpenseAlreadyFiledMdl",
+    function (err, rows) { callback(err, !err && rows && rows[0] && Number(rows[0].n) > 0); });
+};
+
 exports.adddiagnoptntDtsmmdl = function (c_id, c_number, data, callback) {
   var cntxtDtls = "in adddiagnoptntDtsmmdl";
   var date = moment().utcOffset("+05:30").format("YYYY-MM-DD HH:mm:ss");

@@ -1486,24 +1486,37 @@ export default function TripExpensesPage() {
 
   const { mutate: submitAdd, isPending: submittingAdd } = useMutation({
     mutationFn: () => tripsService.addExpenses(buildAddPayload()),
-    onSuccess: (res) => { if (res?.status === 200) { toast.success('Expense filed successfully'); closeModal(); refetch() } else toast.error('Failed to save expense') },
+    onSuccess: (res) => { if (res?.status === 200) { toast.success('Expense filed successfully'); closeModal(); refetch() } else { toast.error(res?.message || 'Failed to save expense'); if (res?.status === 409) refetch() } },
     onError: () => toast.error('Server error'),
+    onSettled: () => { savingRef.current = false },
   })
   const { mutate: submitEdit, isPending: submittingEdit } = useMutation({
     mutationFn: () => tripsService.updateExpenses(buildEditPayload()),
     onSuccess: (res) => { if (res?.status === 200) { toast.success('Expense updated'); closeModal(); refetch() } else toast.error(res?.message || 'Failed to update expense') },
     onError: () => toast.error('Server error'),
+    onSettled: () => { savingRef.current = false },
   })
   const { mutate: updateTripMutate, isPending: updatingTrip } = useMutation({
     mutationFn: () => tripsService.updateTrip(buildUpdateTripPayload()),
     onSuccess: (res) => {
-      if (res?.status !== 200) { toast.error(res?.msg || 'Failed to update trip details'); return }
+      if (res?.status !== 200) { savingRef.current = false; toast.error(res?.msg || 'Failed to update trip details'); return }
       modal.mode === 'add' ? submitAdd() : submitEdit()
     },
-    onError: () => toast.error('Server error updating trip'),
+    onError: () => { savingRef.current = false; toast.error('Server error updating trip') },
   })
+  // Set synchronously on the first click and cleared only when the whole
+  // save chain (trip update -> expense) has finished, so a double click or a
+  // second click while the request is in flight cannot file the expense twice
+  // (T261107007, T261108014, T261124008 each got two sets of ledger lines).
+  const savingRef = useRef(false)
   const submitting = submittingAdd || submittingEdit || updatingTrip
-  const handleSubmit = () => { if (!editReason.check()) return; if (!validate()) return; updateTripMutate() }
+  const handleSubmit = () => {
+    if (savingRef.current || submitting) return
+    if (!editReason.check()) return
+    if (!validate()) return
+    savingRef.current = true
+    updateTripMutate()
+  }
 
   const { mutate: removeExpense } = useMutation({
     mutationFn: (row: any) => tripsService.deleteExpense({
