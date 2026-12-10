@@ -17013,3 +17013,40 @@ exports.mergeExistingVanDuplicates = function (callback, onlyDate) {
 setTimeout(function () {
   exports.mergeExistingVanDuplicates(function (err) { if (err) console.log('[van merge] failed:', err.message); });
 }, 20000).unref();
+
+// A trip's expense filed twice (double click on Submit, before
+// /addexpensesdetails refused a second filing) has two live tripexpenses_data
+// headers and two sets of expensive_details lines, so the books count it
+// double. Keep the latest filing (it matches the trip's current Paid To and
+// total) and retire the older ones with d_in = 2, the flag a re-filing uses.
+// Only lines whose serial_no points at an older header are retired.
+// Idempotent: once a trip has one live header there is nothing to do.
+exports.retireDuplicateTripExpenseFilings = function (callback) {
+  var ctx = 'in retireDuplicateTripExpenseFilings';
+  dbutil.execupdateQuery(sqldb,
+    "SELECT c_number, MAX(id) AS keep_id, COUNT(*) AS n FROM tripexpenses_data WHERE d_in = 0 AND c_number LIKE 'T%' GROUP BY c_number HAVING COUNT(*) > 1",
+    [], ctx, function (err, groups) {
+      if (err) return callback(err);
+      if (!groups || !groups.length) return callback(null, 0);
+      var i = 0;
+      (function next() {
+        if (i >= groups.length) { console.log('[trip expense dedupe] retired older filings on ' + groups.length + ' trip(s)'); return callback(null, groups.length); }
+        var g = groups[i++];
+        dbutil.execupdateQuery(sqldb,
+          "UPDATE expensive_details e JOIN tripexpenses_data t ON t.id = CAST(e.serial_no AS UNSIGNED) AND t.c_number = e.c_number AND t.d_in = 0 AND t.id <> ? SET e.d_in = 2 WHERE e.c_number = ? AND e.d_in = 0",
+          [Number(g.keep_id), g.c_number], ctx, function (e1, r1) {
+            if (e1) return callback(e1);
+            dbutil.execupdateQuery(sqldb,
+              "UPDATE tripexpenses_data SET d_in = 2 WHERE c_number = ? AND d_in = 0 AND id <> ?",
+              [g.c_number, Number(g.keep_id)], ctx, function (e2, r2) {
+                if (e2) return callback(e2);
+                console.log('[trip expense dedupe] ' + g.c_number + ': kept filing ' + g.keep_id + ', retired ' + (r2 && r2.affectedRows) + ' header(s) and ' + (r1 && r1.affectedRows) + ' line(s)');
+                next();
+              });
+          });
+      })();
+    });
+};
+setTimeout(function () {
+  exports.retireDuplicateTripExpenseFilings(function (err) { if (err) console.log('[trip expense dedupe] failed:', err.message); });
+}, 25000).unref();
