@@ -77,7 +77,7 @@ function sheetColumns(inputs: Record<string, SalaryInputs>, setInput: (key: stri
       label: 'Employee', key: 'name', filterable: true,
       render: (v, r: any) => employeeCell(v, r, <>
         {r._changed > 0 && <span title="Crew changed on some of this person's trips - see Crew Changes below" className="ml-2"><Badge variant="warning">Changed</Badge></span>}
-        {generatedRef[personKey(r)] && <span title="Already generated for this period" className="ml-2"><Badge variant="success">{`Generated ${generatedRef[personKey(r)]}`}</Badge></span>}
+        {generatedRef[personKey(r)] && <span title={generatedRef[personKey(r)].includes('Changed') ? 'Trips changed after this salary was generated - see the Changed After Generation tab' : 'Already generated for this period'} className="ml-2"><Badge variant={generatedRef[personKey(r)].includes('Changed') ? 'danger' : 'success'}>{`Generated ${generatedRef[personKey(r)]}`}</Badge></span>}
       </>),
     },
     { label: 'Role', key: 'role_label', filterable: true, render: (v) => roleBadge(String(v)) },
@@ -197,6 +197,46 @@ const generatedCols: Column[] = [
   { label: 'Generated', key: 'generated_by_name', filterable: true, render: (v, r: any) => <div className="text-xs"><div className="font-medium text-slate-700">{String(v ?? '—')}</div><div className="text-slate-400">{formatDateTime(r.generated_at)}</div></div> },
 ]
 
+// What changed on a generated salary since it was generated (or last
+// refreshed): the counts and amount then vs now, and each crew edit on the
+// period's trips that took this person off or put them on a trip.
+function changeColumn(onRefresh: (r: any) => void, busy: boolean): Column {
+  return {
+    label: 'Change After Generation', key: 'change_status', filterable: true,
+    render: (_v, r: any) => {
+      if (!r.needs_attention) return <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600">✔ No change</span>
+      const diff = (label: string, was: unknown, now: unknown, money?: boolean) => String(was) === String(now) ? null : (
+        <div className="text-xs"><span className="text-slate-500">{label}:</span>{' '}
+          <span className="line-through text-rose-500">{money ? rupees(was) : String(was)}</span> → <span className="font-bold text-emerald-700">{money ? rupees(now) : String(now)}</span></div>
+      )
+      return (
+        <div className="min-w-[16rem] rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 space-y-0.5">
+          <div className="flex items-center justify-between gap-2">
+            <Badge variant="danger">Changed</Badge>
+            {r.status !== 'Paid' ? (
+              <button className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline disabled:opacity-50" disabled={busy}
+                onClick={() => onRefresh(r)} title="Take the latest trips into this salary">
+                <RefreshCw className="w-3 h-3" /> Refresh
+              </button>
+            ) : <span className="text-[10px] font-semibold text-red-700">Already paid – adjust next period</span>}
+          </div>
+          {r.counts_changed && <>
+            {diff('Duties', Number(r.duties), Number(r.live_duties))}
+            {diff('Halts', Number(r.halts), Number(r.live_halts))}
+            {diff('Duty Amount', Number(r.duty_amount), Number(r.live_amount), true)}
+          </>}
+          {(r.edits_after ?? []).map((e: any, i: number) => (
+            <div key={i} className="text-xs text-slate-700">
+              <span className="font-mono font-semibold">{e.c_number}</span> {e.role}: <span className="line-through text-rose-500">{e.from || '—'}</span> → <span className="font-semibold text-emerald-700">{e.to || '—'}</span>
+              <span className="text-slate-400"> · {e.changed_by_name} {formatDateTime(e.changed_at)}</span>
+            </div>
+          ))}
+        </div>
+      )
+    },
+  }
+}
+
 export default function SalaryGenerationPage() {
   const qc = useQueryClient()
   const periods = useMemo(recentPeriods, [])
@@ -245,6 +285,7 @@ export default function SalaryGenerationPage() {
     is_van: !!Number(r.is_van),
     role_label: roleLabel({ ...r, is_van: !!Number(r.is_van) }),
     period_label: periodLabel(String(r.period)),
+    change_status: r.needs_attention ? 'Changed' : 'No change',
   })), [genData])
   const attention = generated.filter((r) => r.needs_attention)
   const shownGenerated = genPeriod ? generated.filter((r) => r.period === genPeriod) : generated
@@ -271,7 +312,7 @@ export default function SalaryGenerationPage() {
   // Employees already generated for the sheet's period: their S number.
   const generatedRef: Record<string, string> = useMemo(() => {
     const out: Record<string, string> = {}
-    if (applied) generated.filter((g) => g.period === applied.key).forEach((g) => { out[personKey(g)] = g.c_number })
+    if (applied) generated.filter((g) => g.period === applied.key).forEach((g) => { out[personKey(g)] = g.c_number + (g.needs_attention ? ' · Changed' : '') })
     return out
   }, [generated, applied])
 
@@ -366,6 +407,28 @@ export default function SalaryGenerationPage() {
     },
     onError: () => toast.error('Server error'),
   })
+  const genColumns = useMemo(() => {
+    const c = [...generatedCols]
+    c.splice(4, 0, changeColumn((r) => updateSalary({ id: r.id, refresh: true }), updating))
+    return c
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [updating])
+  // Refresh every changed salary that is not paid yet, one after another.
+  const [refreshingAll, setRefreshingAll] = useState(false)
+  const refreshAllChanged = async () => {
+    const rows = attention.filter((r) => r.status !== 'Paid')
+    if (!rows.length || refreshingAll) return
+    if (!window.confirm(`Refresh ${rows.length} changed salar${rows.length === 1 ? 'y' : 'ies'} with the latest trips? Arrears, advances and remarks are kept.`)) return
+    setRefreshingAll(true)
+    let ok = 0
+    for (const r of rows) {
+      try { const res = await payrollService.updateGeneratedSalary({ id: r.id, refresh: true }); if (res?.status === 200) ok++ } catch { /* counted below */ }
+    }
+    setRefreshingAll(false)
+    if (ok === rows.length) toast.success(`${ok} salar${ok === 1 ? 'y' : 'ies'} refreshed`)
+    else toast.error(`${ok} of ${rows.length} refreshed - try the rest again`)
+    refreshGenerated()
+  }
   const { mutate: deleteSalary } = useMutation({
     mutationFn: (row: any) => payrollService.deleteGeneratedSalary({ id: row.id, c_number: row.c_number }),
     onSuccess: (res) => {
@@ -400,8 +463,9 @@ export default function SalaryGenerationPage() {
             <div className="flex-1">
               <strong>{attention.length} generated salar{attention.length === 1 ? 'y has' : 'ies have'} changed since generation.</strong>
               {' '}Trips were edited, approved or re-opened after these were generated. Check each one and press <strong>Refresh</strong> to take the latest trips.
+              {' '}<button className="font-semibold text-blue-700 underline" onClick={() => setTab('Changed After Generation')}>View all changes</button>
               <ul className="mt-2 space-y-1">
-                {attention.slice(0, 8).map((r) => (
+                {attention.slice(0, 5).map((r) => (
                   <li key={r.id} className="flex flex-wrap items-center gap-2">
                     <span className="font-mono font-bold">{r.c_number}</span>
                     <span>{r.name}</span>
@@ -418,7 +482,7 @@ export default function SalaryGenerationPage() {
                     )}
                   </li>
                 ))}
-                {attention.length > 8 && <li className="text-red-700">…and {attention.length - 8} more (marked Changed on the Salary Payments tab)</li>}
+                {attention.length > 5 && <li className="text-red-700">…and {attention.length - 5} more on the <strong>Changed After Generation</strong> tab</li>}
               </ul>
             </div>
           </div>
@@ -465,10 +529,10 @@ export default function SalaryGenerationPage() {
       </GlassCard>
 
       <TopNavTabs
-        tabs={['Salary Sheet', 'Salary Payments', 'Crew Changes', 'Month-wise Report']}
+        tabs={['Salary Sheet', 'Salary Payments', 'Changed After Generation', 'Crew Changes', 'Month-wise Report']}
         activeTab={tab}
         onChange={setTab}
-        counts={{ 'Salary Sheet': list.length, 'Salary Payments': shownGenerated.length, 'Crew Changes': changes.length, 'Month-wise Report': months.length }}
+        counts={{ 'Salary Sheet': list.length, 'Salary Payments': shownGenerated.length, 'Changed After Generation': attention.length, 'Crew Changes': changes.length, 'Month-wise Report': months.length }}
       />
 
       {tab === 'Salary Sheet' && (<>
@@ -567,7 +631,7 @@ export default function SalaryGenerationPage() {
       {/* Generated salaries: S reference numbers, editable until paid. */}
       <DataTable
         title={`Salary Payments${genPeriod ? ` — ${periodLabel(genPeriod)}` : ' (all periods)'}`}
-        columns={generatedCols}
+        columns={genColumns}
         data={shownGenerated}
         loading={genLoading}
         actions={['edit', 'approve', 'delete']}
@@ -595,6 +659,32 @@ export default function SalaryGenerationPage() {
         icon={<FileCheck2 className="w-5 h-5 text-blue-500" />}
       />
 
+      </>)}
+
+      {tab === 'Changed After Generation' && (<>
+      <div className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${attention.length ? 'border-red-300 bg-red-50 text-red-900' : 'border-emerald-300 bg-emerald-50 text-emerald-900'}`}>
+        <Bell className={`w-5 h-5 flex-shrink-0 mt-0.5 ${attention.length ? 'text-red-500' : 'text-emerald-500'}`} />
+        <div className="flex-1">
+          {attention.length
+            ? <>These salaries were generated, but their trips changed afterwards: a crew swap, or a trip approved, re-opened, halted or deleted. The figures in red are what was generated; green is what the trips give now. <strong>Refresh</strong> takes the latest trips in (arrears, advances and remarks are kept). A salary already paid cannot change; settle the difference in the next period.</>
+            : <>No changes. Every generated salary still matches its trips.</>}
+        </div>
+        {attention.some((r) => r.status !== 'Paid') && (
+          <Button size="sm" onClick={refreshAllChanged} disabled={refreshingAll || updating}>
+            <RefreshCw className="w-4 h-4" /> {refreshingAll ? 'Refreshing…' : `Refresh All Unpaid (${attention.filter((r) => r.status !== 'Paid').length})`}
+          </Button>
+        )}
+      </div>
+      <DataTable
+        title="Changed After Generation (all periods)"
+        columns={genColumns}
+        data={attention}
+        loading={genLoading}
+        actions={[]}
+        paginated
+        pageSize={50}
+        icon={<Bell className="w-5 h-5 text-red-500" />}
+      />
       </>)}
 
       {tab === 'Crew Changes' && (<>
