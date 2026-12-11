@@ -78,6 +78,59 @@ exports.saveDayMdl = function (auth, data, callback) {
   });
 };
 
+// Save many days at once from the register grid: rows = [{ staff_id, date,
+// status }] where status is Present, Absent or '' (clear the mark). Future
+// dates are refused. Runs in one transaction: all of it is saved or none.
+exports.saveBulkMdl = function (auth, data, callback) {
+  var rows = Array.isArray(data.rows) ? data.rows : [];
+  var today = todayIST();
+  var clean = [];
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i] || {};
+    var id = Number(r.staff_id), date = String(r.date || ''), status = String(r.status || '');
+    if (!id || !isDate(date)) return callback(null, { status: 400, message: 'A row has no staff or date' });
+    if (date > today) return callback(null, { status: 400, message: 'Attendance cannot be marked for a future date (' + date + ')' });
+    if (status && STATUSES.indexOf(status) < 0) return callback(null, { status: 400, message: 'Status must be Present or Absent' });
+    clean.push({ id: id, date: date, status: status });
+  }
+  if (!clean.length) return callback(null, { status: 400, message: 'Nothing to save' });
+  if (clean.length > 5000) return callback(null, { status: 400, message: 'Too many changes at once - save a smaller range' });
+  userName(auth, function (uErr, user) {
+    if (uErr) return callback(uErr);
+    var marks = clean.filter(function (c) { return c.status; });
+    var clears = clean.filter(function (c) { return !c.status; });
+    sqldb.getConnection(function (cErr, conn) {
+      if (cErr) return callback(cErr);
+      var fail = function (err) { conn.rollback(function () { conn.release(); callback(err); }); };
+      conn.beginTransaction(function (tErr) {
+        if (tErr) { conn.release(); return callback(tErr); }
+        var doMarks = function (next) {
+          if (!marks.length) return next();
+          conn.query(`INSERT INTO staff_attendance (staff_id, att_date, status, marked_by_id, marked_by_name) VALUES ?
+            ON DUPLICATE KEY UPDATE status = VALUES(status), marked_by_id = VALUES(marked_by_id), marked_by_name = VALUES(marked_by_name)`,
+            [marks.map(function (m) { return [m.id, m.date, m.status, user.id, user.name]; })], function (e) { if (e) return fail(e); next(); });
+        };
+        var doClears = function (next) {
+          if (!clears.length) return next();
+          var where = clears.map(function () { return '(staff_id = ? AND att_date = ?)'; }).join(' OR ');
+          var params = [];
+          clears.forEach(function (c) { params.push(c.id, c.date); });
+          conn.query('DELETE FROM staff_attendance WHERE ' + where, params, function (e) { if (e) return fail(e); next(); });
+        };
+        doMarks(function () {
+          doClears(function () {
+            conn.commit(function (cmErr) {
+              if (cmErr) return fail(cmErr);
+              conn.release();
+              callback(null, { status: 200, message: clean.length + ' attendance change' + (clean.length === 1 ? '' : 's') + ' saved' });
+            });
+          });
+        });
+      });
+    });
+  });
+};
+
 // Register for a date range: every active staff member with each day's mark.
 exports.registerMdl = function (data, callback) {
   var from = String(data.fromdate || ''), to = String(data.todate || '');

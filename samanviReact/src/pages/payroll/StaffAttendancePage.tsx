@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
-import { CalendarCheck, CheckCircle2, XCircle, CircleDashed, Users, Save, CalendarRange } from 'lucide-react'
+import { CalendarCheck, CheckCircle2, XCircle, CircleDashed, Users, Save, CalendarRange, Undo2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { GlassCard, Button, Select, Label, Input, DataTable, Badge, PageHeader, TopNavTabs, DateRangePicker } from '@/components/shared'
@@ -132,6 +132,31 @@ export default function StaffAttendancePage() {
     enabled: tab === 'Attendance Register',
   })
   const [salaryEdits, setSalaryEdits] = useState<Record<string, string>>({})
+  // Unsaved marks on the register grid, key "staffId|YYYY-MM-DD": Present,
+  // Absent, or '' to clear a saved mark. Saved together with one click.
+  const [pending, setPending] = useState<Record<string, Status | ''>>({})
+  const [wholeDay, setWholeDay] = useState('')
+  const pendingCount = Object.keys(pending).length
+  const savedMark = (r: any, d: string): Status | '' => (r.days?.[d] as Status) || ''
+  const markOf = (r: any, d: string): Status | '' => {
+    const k = `${r.staff_id}|${d}`
+    return k in pending ? pending[k] : savedMark(r, d)
+  }
+  const setCells = (cells: { r: any; d: string; status: Status | '' }[]) => setPending((prev) => {
+    const next = { ...prev }
+    cells.forEach(({ r, d, status }) => {
+      if (d > today) return
+      const k = `${r.staff_id}|${d}`
+      if (status === savedMark(r, d)) delete next[k]
+      else next[k] = status
+    })
+    return next
+  })
+  // A click steps a day: Not marked -> Present -> Absent -> Not marked.
+  const cycle = (r: any, d: string) => {
+    const cur = markOf(r, d)
+    setCells([{ r, d, status: cur === '' ? 'Present' : cur === 'Present' ? 'Absent' : '' }])
+  }
   const { mutate: saveSalary } = useMutation({
     mutationFn: (v: { staff_id: string; monthly_salary: number }) => payrollService.setStaffMonthlySalary(v),
     onSuccess: (res) => {
@@ -151,12 +176,12 @@ export default function StaffAttendancePage() {
   }
 
   const regRows: any[] = useMemo(() => (regRes?.data ?? []).map((r: any) => {
-    const vals = dates.map((d) => r.days?.[d])
+    const vals = dates.map((d) => { const k = `${r.staff_id}|${d}`; return k in pending ? pending[k] : r.days?.[d] })
     const present = vals.filter((v) => v === 'Present').length
     const absent = vals.filter((v) => v === 'Absent').length
     const perDay = dates.length ? Number(r.monthly_salary) / dates.length : 0
     return { ...r, present, absent, not_marked: dates.length - present - absent, per_day: Math.round(perDay * 100) / 100, amount: Math.round(perDay * present) }
-  }), [regRes, dates])
+  }), [regRes, dates, pending])
 
   const regColumns: Column[] = useMemo(() => [
     { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
@@ -169,16 +194,30 @@ export default function StaffAttendancePage() {
           onBlur={() => commitSalary(r)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
       ),
     },
+    {
+      label: 'Fill Row', key: '_fill', align: 'center',
+      render: (_v, r: any) => {
+        const open = dates.filter((d) => d <= today && markOf(r, d) === '')
+        const fill = (status: Status) => setCells(open.map((d) => ({ r, d, status })))
+        return (
+          <div className="flex items-center gap-1" title="Fill this person's unmarked days">
+            <button type="button" disabled={!open.length} onClick={() => fill('Present')} className="h-7 px-2 rounded-md border border-emerald-300 bg-emerald-50 text-[11px] font-bold text-emerald-700 disabled:opacity-30">All P</button>
+            <button type="button" disabled={!open.length} onClick={() => fill('Absent')} className="h-7 px-2 rounded-md border border-red-300 bg-red-50 text-[11px] font-bold text-red-700 disabled:opacity-30">All A</button>
+          </div>
+        )
+      },
+    },
     ...dates.map((d): Column => ({
       label: d.slice(8), key: `day_${d}`, align: 'center',
       headerClassName: d === today ? 'bg-indigo-700' : undefined,
       render: (_v, r: any) => {
-        const st = r.days?.[d]
         if (d > today) return <span className="text-slate-200">·</span>
+        const st = markOf(r, d)
+        const changed = `${r.staff_id}|${d}` in pending
         return (
-          <button type="button" title={`${formatDate(d)}: ${st || 'Not marked'} - click to open the day`}
-            onClick={() => { setDate(d); setTab('Daily Attendance') }}
-            className={`w-7 h-7 rounded-md text-[11px] font-bold ${st === 'Present' ? 'bg-emerald-500 text-white' : st === 'Absent' ? 'bg-red-500 text-white' : 'bg-slate-100 text-slate-400'}`}>
+          <button type="button" title={`${formatDate(d)}: ${st || 'Not marked'}${changed ? ' (not saved)' : ''} - click to change`}
+            onClick={() => cycle(r, d)}
+            className={`w-7 h-7 rounded-md text-[11px] font-bold transition-all ${st === 'Present' ? 'bg-emerald-500 text-white' : st === 'Absent' ? 'bg-red-500 text-white' : 'bg-slate-100 text-slate-400 hover:bg-slate-200'} ${changed ? 'ring-2 ring-offset-1 ring-amber-400' : ''}`}>
             {st === 'Present' ? 'P' : st === 'Absent' ? 'A' : '–'}
           </button>
         )
@@ -190,7 +229,35 @@ export default function StaffAttendancePage() {
     { label: 'Per Day (₹)', key: 'per_day', align: 'right', render: (v) => <span className="text-slate-600">{rupees(v)}</span> },
     { label: 'Amount (₹)', key: 'amount', align: 'right', render: (v) => <span className="font-extrabold text-emerald-600">{rupees(v)}</span> },
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [dates, today, salaryEdits])
+  ], [dates, today, salaryEdits, pending])
+
+  const bulkLock = useRef(false)
+  const { mutate: saveBulk, isPending: savingBulk } = useMutation({
+    mutationFn: () => payrollService.saveStaffAttendanceBulk({
+      rows: Object.entries(pending).map(([k, status]) => { const [staff_id, date] = k.split('|'); return { staff_id, date, status } }),
+    }),
+    onSuccess: (res) => {
+      if (res?.status !== 200) { toast.error(res?.message || 'Failed to save attendance'); return }
+      toast.success(res.message || 'Saved')
+      setPending({})
+      qc.invalidateQueries({ queryKey: ['staff-attendance-register'] })
+      qc.invalidateQueries({ queryKey: ['staff-attendance'] })
+    },
+    onError: () => toast.error('Server error'),
+    onSettled: () => { bulkLock.current = false },
+  })
+  const handleSaveBulk = () => {
+    if (bulkLock.current || savingBulk || !pendingCount) return
+    bulkLock.current = true
+    saveBulk()
+  }
+  const regStaff: any[] = regRes?.data ?? []
+  const markWholeDay = (status: Status) => {
+    if (!wholeDay) { toast.error('Pick the date to mark'); return }
+    setCells(regStaff.map((r) => ({ r, d: wholeDay, status })))
+  }
+  const fillAllUnmarked = () => setCells(regStaff.flatMap((r) => dates.filter((d) => d <= today && markOf(r, d) === '').map((d) => ({ r, d, status: 'Present' as Status }))))
+  const pastDates = dates.filter((d) => d <= today)
 
   const sumOf = (list: any[], k: string) => list.reduce((s, r) => s + (Number(r[k]) || 0), 0)
 
@@ -250,7 +317,7 @@ export default function StaffAttendancePage() {
           <div className="flex items-end gap-4 flex-wrap">
             <div className="min-w-[18rem]">
               <Label>Pay Period <span className="ml-1 font-normal text-slate-500">({formatDate(period.fromdate)} to {formatDate(period.todate)}, {dates.length} days)</span></Label>
-              <Select value={periodKey} onChange={(e) => setPeriodKey(e.target.value)}>
+              <Select value={periodKey} onChange={(e) => { if (pendingCount && !window.confirm(`${pendingCount} attendance change(s) are not saved. Leave them?`)) return; setPending({}); setPeriodKey(e.target.value) }}>
                 {periods.map((p, i) => <option key={p.key} value={p.key}>{p.label}{i === 0 ? ' (current)' : ''}</option>)}
               </Select>
             </div>
@@ -258,8 +325,28 @@ export default function StaffAttendancePage() {
               <span className="inline-block w-4 h-4 rounded bg-emerald-500 align-middle mr-1" /> Present
               <span className="inline-block w-4 h-4 rounded bg-red-500 align-middle ml-3 mr-1" /> Absent
               <span className="inline-block w-4 h-4 rounded bg-slate-100 align-middle ml-3 mr-1" /> Not marked.
-              {' '}Click a day to open it. Amount = Monthly Salary ÷ {dates.length} days × Present days; set each Monthly Salary here (saved when you leave the box).
+              {' '}Click a day to change it (P → A → –); <strong>All P / All A</strong> fill a person's unmarked days. Changed cells have an amber ring until you press Save.
+              {' '}Amount = Monthly Salary ÷ {dates.length} days × Present days; set each Monthly Salary here (saved when you leave the box).
             </p>
+          </div>
+          <div className="mt-4 flex items-end gap-3 flex-wrap border-t border-slate-100 pt-4">
+            <div className="min-w-[12rem]">
+              <Label>Mark a whole day</Label>
+              <Select value={wholeDay} onChange={(e) => setWholeDay(e.target.value)}>
+                <option value="">Select date</option>
+                {pastDates.map((d) => <option key={d} value={d}>{formatDate(d)}</option>)}
+              </Select>
+            </div>
+            <Button variant="ghost" onClick={() => markWholeDay('Present')} disabled={!wholeDay}><CheckCircle2 className="w-4 h-4 text-emerald-600" /> Everyone Present</Button>
+            <Button variant="ghost" onClick={() => markWholeDay('Absent')} disabled={!wholeDay}><XCircle className="w-4 h-4 text-red-600" /> Everyone Absent</Button>
+            <Button variant="ghost" onClick={fillAllUnmarked} disabled={!regStaff.length}><CheckCircle2 className="w-4 h-4 text-emerald-600" /> All Unmarked Days → Present</Button>
+            <div className="ml-auto flex items-center gap-2">
+              {pendingCount > 0 && <span className="text-sm font-semibold text-amber-700">{pendingCount} unsaved change{pendingCount === 1 ? '' : 's'}</span>}
+              <Button variant="ghost" onClick={() => setPending({})} disabled={!pendingCount || savingBulk}><Undo2 className="w-4 h-4" /> Discard</Button>
+              <Button onClick={handleSaveBulk} disabled={!pendingCount || savingBulk}>
+                <Save className="w-4 h-4" /> {savingBulk ? 'Saving…' : `Save Changes${pendingCount ? ` (${pendingCount})` : ''}`}
+              </Button>
+            </div>
           </div>
         </GlassCard>
         <DataTable

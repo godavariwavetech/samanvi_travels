@@ -14,5 +14,6 @@ function reply(res, tag) {
 
 exports.dayCtrl = function (req, res) { att.dayMdl(req.body || {}, reply(res, 'day')); };
 exports.saveDayCtrl = function (req, res) { att.saveDayMdl(req.auth, req.body || {}, reply(res, 'save')); };
+exports.saveBulkCtrl = function (req, res) { att.saveBulkMdl(req.auth, req.body || {}, reply(res, 'bulk')); };
 exports.registerCtrl = function (req, res) { att.registerMdl(req.body || {}, reply(res, 'register')); };
 exports.setSalaryCtrl = function (req, res) { att.setSalaryMdl(req.body || {}, reply(res, 'salary')); };

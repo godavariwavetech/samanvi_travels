@@ -14,6 +14,7 @@ export const payrollService = {
   // Staff attendance: a day's marks, save a day, the period register, monthly salary.
   getStaffAttendance: (data: unknown) => api.post('/getstaffattendance', data).then((r) => r.data),
   saveStaffAttendance: (data: unknown) => api.post('/savestaffattendance', data).then((r) => r.data),
+  saveStaffAttendanceBulk: (data: unknown) => api.post('/savestaffattendancebulk', data).then((r) => r.data),
   getStaffAttendanceRegister: (data: unknown) => api.post('/getstaffattendanceregister', data).then((r) => r.data),
   setStaffMonthlySalary: (data: unknown) => api.post('/setstaffmonthlysalary', data).then((r) => r.data),
   getOldBalance: (data: unknown) => api.post('/getoldBalance', data).then((r) => r.data),

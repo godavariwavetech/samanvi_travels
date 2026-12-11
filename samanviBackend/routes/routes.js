@@ -384,6 +384,7 @@ router.post("/getsalarymonthly",verifyToken,routcontroller.getsalarymonthlyCtrl)
 router.post("/getsalarychanges",verifyToken,routcontroller.getsalarychangesCtrl);
 router.post("/getstaffattendance",verifyToken,require('../controllers/attendanceCtrl').dayCtrl);
 router.post("/savestaffattendance",verifyToken,require('../controllers/attendanceCtrl').saveDayCtrl);
+router.post("/savestaffattendancebulk",verifyToken,require('../controllers/attendanceCtrl').saveBulkCtrl);
 router.post("/getstaffattendanceregister",verifyToken,require('../controllers/attendanceCtrl').registerCtrl);
 router.post("/setstaffmonthlysalary",verifyToken,require('../controllers/attendanceCtrl').setSalaryCtrl);
 router.post("/getsalarygenerated",verifyToken,require('../controllers/salaryCtrl').listCtrl);
