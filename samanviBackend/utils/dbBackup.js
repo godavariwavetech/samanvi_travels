@@ -19,7 +19,7 @@ const pool = require('../config/dbconnect');
 
 const RETENTION_DAYS = 30;
 const LOCK_NAME = 'samanvi_db_backup';
-const FILE_RE = /^[A-Za-z0-9_-]+_\d{4}-\d{2}-\d{2}_\d{4}_(morning|evening|manual)\.sql\.gz$/;
+const FILE_RE = /^[A-Za-z0-9_-]+_\d{4}-\d{2}-\d{2}_\d{4}_(morning|evening|manual|before-oct-trip-removal)\.sql\.gz$/;
 const ROWS_PER_INSERT = 200;
 
 let running = false;

@@ -14,8 +14,8 @@ import { formatDateTime } from '@/lib/utils'
 // is a gzipped SQL dump of the whole database; only the accounts in
 // useCanManageBackups may open it.
 
-const KIND_LABEL: Record<DbBackup['kind'], string> = { morning: 'Morning', evening: 'End of Day', manual: 'Manual' }
-const KIND_VARIANT: Record<DbBackup['kind'], 'info' | 'warning' | 'slate'> = { morning: 'info', evening: 'warning', manual: 'slate' }
+const KIND_LABEL: Record<DbBackup['kind'], string> = { morning: 'Morning', evening: 'End of Day', manual: 'Manual', 'before-oct-trip-removal': 'Before Oct Trip Removal' }
+const KIND_VARIANT: Record<DbBackup['kind'], 'info' | 'warning' | 'slate'> = { morning: 'info', evening: 'warning', manual: 'slate', 'before-oct-trip-removal': 'warning' }
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`

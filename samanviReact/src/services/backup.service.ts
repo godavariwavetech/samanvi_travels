@@ -2,7 +2,7 @@ import api from '@/lib/api'
 
 export type DbBackup = {
   name: string
-  kind: 'morning' | 'evening' | 'manual'
+  kind: 'morning' | 'evening' | 'manual' | 'before-oct-trip-removal'
   size: number
   created_at: string
 }
