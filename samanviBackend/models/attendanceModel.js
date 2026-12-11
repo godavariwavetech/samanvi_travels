@@ -1,11 +1,11 @@
 // Staff attendance (Pay Roll > Staff Attendance).
 //
 // One row per staff member per day: Present or Absent. Every day is a working
-// day (no week-offs or holidays). A day that was never marked is "Not marked"
-// and is not paid. The salary sheet takes each staff member's present days in
-// the pay period (21st..20th): Amount = monthly salary / days in the period x
-// present days. The monthly salary is kept on staff_register.monthly_salary
-// and set from the attendance register.
+// day (no week-offs or holidays); a day never marked is "Not marked". The
+// register is kept by calendar month (1st to last day). Attendance stands on
+// its own: it does not feed Salary Generation. The monthly salary kept on
+// staff_register.monthly_salary is set from the register, which shows each
+// month's amount as monthly salary / days in the month x present days.
 var sqldb = require('../config/dbconnect');
 var moment = require('moment');
 
@@ -156,47 +156,5 @@ exports.setSalaryMdl = function (data, callback) {
     if (err) return callback(err);
     if (!res || !res.affectedRows) return callback(null, { status: 404, message: 'Staff not found' });
     callback(null, { status: 200, message: 'Monthly salary saved' });
-  });
-};
-
-// Salary sheet rows for staff over a pay period: every active staff member
-// with a mark in the period or a monthly salary set.
-exports.staffSalaryRows = function (from, to, callback) {
-  var periodDays = moment(to, 'YYYY-MM-DD').diff(moment(from, 'YYYY-MM-DD'), 'days') + 1;
-  sqldb.query(`SELECT s.id, s.idNumber, COALESCE(NULLIF(TRIM(s.fullName), ''), s.nickName) AS name, s.designation,
-      COALESCE(s.monthly_salary, 0) AS monthly_salary,
-      SUM(a.status = 'Present') AS present, SUM(a.status = 'Absent') AS absent
-    FROM staff_register s
-    LEFT JOIN staff_attendance a ON a.staff_id = s.id AND a.att_date BETWEEN ? AND ?
-    WHERE s.d_in = 0
-    GROUP BY s.id
-    HAVING COUNT(a.id) > 0 OR monthly_salary > 0
-    ORDER BY name`, [from, to], function (err, rows) {
-    if (err) return callback(err);
-    callback(null, (rows || []).map(function (r) {
-      var present = Number(r.present) || 0, absent = Number(r.absent) || 0;
-      var monthly = Number(r.monthly_salary) || 0;
-      var perDay = periodDays > 0 ? monthly / periodDays : 0;
-      return {
-        person_type: 'staff',
-        person_id: r.id,
-        id_number: r.idNumber || '',
-        name: r.name || ('#' + r.id),
-        dl_name: '',
-        designation: r.designation || '',
-        is_van: false,
-        driver1_count: 0, driver2_count: 0,
-        // For staff a "duty" is a present day; nothing halts.
-        totalduties: present,
-        halts: 0,
-        present_days: present,
-        absent_days: absent,
-        not_marked: Math.max(0, periodDays - present - absent),
-        period_days: periodDays,
-        monthly_salary: monthly,
-        rate: Math.round(perDay * 100) / 100,
-        amount: Math.round(perDay * present),
-      };
-    }));
   });
 };

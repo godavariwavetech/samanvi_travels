@@ -14,23 +14,17 @@ import { periodEnding, recentPeriods } from '@/lib/payPeriod'
 const rupees = (v: unknown) => `₹${Number(v ?? 0).toLocaleString('en-IN')}`
 
 // "VD" in a driver's name marks a van driver (e.g. "VD Karre Babu").
-const roleLabel = (r: any) => r.person_type === 'staff' ? 'Staff' : r.person_type === 'helper' ? 'Helper' : r.is_van ? 'Van Driver' : 'Bus Driver'
-const roleBadge = (label: string) => <Badge variant={label === 'Staff' ? 'warning' : label === 'Helper' ? 'purple' : label === 'Van Driver' ? 'teal' : 'info'}>{label}</Badge>
+const roleLabel = (r: any) => r.person_type === 'helper' ? 'Helper' : r.is_van ? 'Van Driver' : 'Bus Driver'
+const roleBadge = (label: string) => <Badge variant={label === 'Helper' ? 'purple' : label === 'Van Driver' ? 'teal' : 'info'}>{label}</Badge>
 const employeeCell = (name: unknown, r: any, extra?: ReactNode) => (
   <span className="font-bold text-slate-800">
     {String(name ?? '—')}
     {r.is_van ? <span className="ml-2"><Badge variant="teal">VD · Van</Badge></span> : null}
-    {r.person_type === 'staff' && r.designation ? <span className="ml-2 text-xs font-medium text-slate-500">({String(r.designation)})</span> : null}
     {extra}
   </span>
 )
 const money = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0 }
 const personKey = (r: any) => `${r.person_type}|${r.person_id}`
-
-// Present / Absent days are a staff column; drivers and helpers get a dash.
-const staffOnly = (v: unknown, r: any, cls: string) => r.person_type === 'staff'
-  ? <span className={`font-bold ${cls}`}>{String(v ?? 0)}</span>
-  : <span className="text-slate-300">—</span>
 
 export interface SalaryInputs { arrears: string; advances: string; remarks: string }
 const blankInputs: SalaryInputs = { arrears: '', advances: '', remarks: '' }
@@ -55,15 +49,13 @@ function sheetColumns(inputs: Record<string, SalaryInputs>, setInput: (key: stri
       </>),
     },
     { label: 'Role', key: 'role_label', filterable: true, render: (v) => roleBadge(String(v)) },
-    { label: 'Trips', key: 'trips', align: 'center', filterable: true, render: (v, r: any) => r.person_type === 'staff' ? <span className="text-slate-300">—</span> : <span className="font-bold text-blue-700">{String(v ?? 0)}</span> },
+    { label: 'Trips', key: 'trips', align: 'center', filterable: true, render: (v) => <span className="font-bold text-blue-700">{String(v ?? 0)}</span> },
     { label: 'Driver 1', key: 'driver1_count', align: 'center', filterable: true, render: (v, r: any) => r.person_type === 'driver' ? String(v ?? 0) : <span className="text-slate-300">—</span> },
     { label: 'Driver 2', key: 'driver2_count', align: 'center', filterable: true, render: (v, r: any) => r.person_type === 'driver' ? String(v ?? 0) : <span className="text-slate-300">—</span> },
-    { label: 'Duties', key: 'totalduties', align: 'center', filterable: true, render: (v, r: any) => r.person_type === 'staff' ? <span className="text-slate-300">—</span> : <span className="font-bold">{String(v ?? 0)}</span> },
-    { label: 'Halts', key: 'halts', align: 'center', filterable: true, render: (v, r: any) => r.person_type === 'staff' ? <span className="text-slate-300">—</span> : <span className={Number(v) > 0 ? 'font-semibold text-amber-600' : 'text-slate-400'}>{String(v ?? 0)}</span> },
-    { label: 'Present', key: 'present_days', align: 'center', filterable: true, render: (v, r: any) => staffOnly(v, r, 'text-emerald-600') },
-    { label: 'Absent', key: 'absent_days', align: 'center', filterable: true, render: (v, r: any) => staffOnly(v, r, 'text-red-600') },
-    { label: 'Rate (₹)', key: 'rate', align: 'right', filterable: true, render: (v, r: any) => <span className="text-slate-600" title={r.person_type === 'staff' ? `Monthly ${rupees(r.monthly_salary)} ÷ ${r.period_days} days` : 'Per duty'}>{rupees(v)}<span className="text-[10px] text-slate-400">{r.person_type === 'staff' ? ' /day' : ' /duty'}</span></span> },
-    { label: 'Duty / Attendance Amount (₹)', key: 'amount', align: 'right', filterable: true, render: (v) => <span className="font-bold text-slate-800">{rupees(v)}</span> },
+    { label: 'Duties', key: 'totalduties', align: 'center', filterable: true, render: (v) => <span className="font-bold">{String(v ?? 0)}</span> },
+    { label: 'Halts', key: 'halts', align: 'center', filterable: true, render: (v) => <span className={Number(v) > 0 ? 'font-semibold text-amber-600' : 'text-slate-400'}>{String(v ?? 0)}</span> },
+    { label: 'Rate / Duty (₹)', key: 'rate', align: 'right', filterable: true, render: (v) => <span className="text-slate-600">{rupees(v)}</span> },
+    { label: 'Duty Amount (₹)', key: 'amount', align: 'right', filterable: true, render: (v) => <span className="font-bold text-slate-800">{rupees(v)}</span> },
     { label: 'Arrears / Bonus (₹)', key: '_arrears', align: 'right', render: (_v, r: any) => amountBox(r, 'arrears') },
     { label: 'Advances / Deductions (₹)', key: '_advances', align: 'right', render: (_v, r: any) => amountBox(r, 'advances') },
     {
@@ -88,9 +80,7 @@ const sheetFooter = (rows: any[]) => ({
   driver1_count: sumOf(rows.filter((r) => r.person_type === 'driver'), 'driver1_count'),
   driver2_count: sumOf(rows.filter((r) => r.person_type === 'driver'), 'driver2_count'),
   trips: sumOf(rows, 'trips'),
-  present_days: sumOf(rows.filter((r) => r.person_type === 'staff'), 'present_days'),
-  absent_days: sumOf(rows.filter((r) => r.person_type === 'staff'), 'absent_days'),
-  totalduties: sumOf(rows.filter((r) => r.person_type !== 'staff'), 'totalduties'),
+  totalduties: sumOf(rows, 'totalduties'),
   halts: sumOf(rows, 'halts'),
   amount: rupees(sumOf(rows, 'amount')),
   _arrears: rupees(sumOf(rows, 'arrears')),
@@ -163,12 +153,10 @@ const generatedCols: Column[] = [
       ? <span className="ml-2" title="Trips changed after this salary was generated"><Badge variant="danger">Changed</Badge></span> : null),
   },
   { label: 'Role', key: 'role_label', filterable: true, render: (v) => roleBadge(String(v)) },
-  { label: 'Trips', key: 'trips', align: 'center', render: (v, r: any) => r.person_type === 'staff' ? <span className="text-slate-300">—</span> : <span className="font-bold text-blue-700">{String(v ?? 0)}</span> },
-  { label: 'Duties', key: 'duties', align: 'center', render: (v, r: any) => r.person_type === 'staff' ? <span className="text-slate-300">—</span> : String(v ?? 0) },
-  { label: 'Halts', key: 'halts', align: 'center', render: (v, r: any) => r.person_type === 'staff' ? <span className="text-slate-300">—</span> : String(v ?? 0) },
-  { label: 'Present', key: 'present_days', align: 'center', render: (v, r: any) => staffOnly(v, r, 'text-emerald-600') },
-  { label: 'Absent', key: 'absent_days', align: 'center', render: (v, r: any) => staffOnly(v, r, 'text-red-600') },
-  { label: 'Duty / Attendance Amount (₹)', key: 'duty_amount', align: 'right', render: (v) => rupees(v) },
+  { label: 'Trips', key: 'trips', align: 'center', render: (v) => <span className="font-bold text-blue-700">{String(v ?? 0)}</span> },
+  { label: 'Duties', key: 'duties', align: 'center' },
+  { label: 'Halts', key: 'halts', align: 'center' },
+  { label: 'Duty Amount (₹)', key: 'duty_amount', align: 'right', render: (v) => rupees(v) },
   { label: 'Arrears / Bonus (₹)', key: 'arrears', align: 'right', render: (v) => Number(v) ? <span className="text-emerald-700">+{rupees(v)}</span> : <span className="text-slate-300">—</span> },
   { label: 'Advances / Deductions (₹)', key: 'advances', align: 'right', render: (v) => Number(v) ? <span className="text-red-600">−{rupees(v)}</span> : <span className="text-slate-300">—</span> },
   { label: 'Final Amount (₹)', key: 'final_amount', align: 'right', render: (v) => <span className="font-extrabold text-emerald-600">{rupees(v)}</span> },
@@ -201,13 +189,8 @@ function changeColumn(onRefresh: (r: any) => void, busy: boolean): Column {
             ) : <span className="text-[10px] font-semibold text-red-700">Already paid – adjust next period</span>}
           </div>
           {r.counts_changed && <>
-            {r.person_type === 'staff' ? <>
-              {diff('Present Days', Number(r.present_days ?? r.duties), Number(r.live_present ?? r.live_duties))}
-              {diff('Absent Days', Number(r.absent_days ?? 0), Number(r.live_absent ?? 0))}
-            </> : <>
-              {diff('Duties', Number(r.duties), Number(r.live_duties))}
-              {diff('Halts', Number(r.halts), Number(r.live_halts))}
-            </>}
+            {diff('Duties', Number(r.duties), Number(r.live_duties))}
+            {diff('Halts', Number(r.halts), Number(r.live_halts))}
             {diff('Duty Amount', Number(r.duty_amount), Number(r.live_amount), true)}
           </>}
           {(r.edits_after ?? []).map((e: any, i: number) => (
@@ -285,7 +268,7 @@ export default function SalaryGenerationPage() {
   const changes: any[] = useMemo(() => {
     const role = serverRole(applied?.role ?? '')
     return (changeData?.data ?? []).flatMap((c: any) => (c.changes ?? [])
-      .filter((p: any) => role !== 'staff' && (!role || (role === 'driver' ? p.role.startsWith('Driver') : p.role === 'Helper')))
+      .filter((p: any) => !role || (role === 'driver' ? p.role.startsWith('Driver') : p.role === 'Helper'))
       .map((p: any) => ({ ...c, ...p })))
   }, [changeData, applied])
   const changedTrips = new Set(changes.map((c) => c.c_number)).size
@@ -320,7 +303,7 @@ export default function SalaryGenerationPage() {
         return {
           ...r,
           role_label: roleLabel(r),
-          trips: r.person_type === 'staff' ? 0 : (Number(r.totalduties) || 0) + (Number(r.halts) || 0),
+          trips: (Number(r.totalduties) || 0) + (Number(r.halts) || 0),
           arrears, advances,
           final_amount: money((Number(r.amount) || 0) + arrears - advances),
           _changed: (touched.get(`${r.person_type}|${norm(r.name)}`) ?? 0) + (norm(r.dl_name) !== norm(r.name) ? touched.get(`${r.person_type}|${norm(r.dl_name)}`) ?? 0 : 0),
@@ -333,7 +316,7 @@ export default function SalaryGenerationPage() {
   const columns = useMemo(() => sheetColumns(inputs, setInput, generatedRef), [inputs, generatedRef])
 
   const totalAmount = list.reduce((s, r) => s + (Number(r.final_amount) || 0), 0)
-  const totalDuties = list.filter((r) => r.person_type !== 'staff').reduce((s, r) => s + (Number(r.totalduties) || 0), 0)
+  const totalDuties = list.reduce((s, r) => s + (Number(r.totalduties) || 0), 0)
   const totalTrips = list.reduce((s, r) => s + (Number(r.trips) || 0), 0)
   const totalHalts = list.reduce((s, r) => s + (Number(r.halts) || 0), 0)
 
@@ -496,7 +479,6 @@ export default function SalaryGenerationPage() {
               <option value="bus">Bus Drivers</option>
               <option value="van">Van Drivers (VD)</option>
               <option value="helper">Helpers</option>
-              <option value="staff">Staff (attendance)</option>
             </Select>
           </div>
           <div className="flex items-end">
@@ -509,7 +491,7 @@ export default function SalaryGenerationPage() {
           Duty amount per duty: Driver <strong>{rupees(rates.driver_duty_rate ?? 500)}</strong>, Helper <strong>{rupees(rates.helper_duty_rate ?? 300)}</strong>.
           {' '}Change these in <Link to="/mainmasters/duty-rates" className="text-blue-600 underline">Main Masters → Duty Rates</Link>.
           {' '}Only approved trips are counted, each in the period of its trip date (even if approved later). Names are as per Aadhaar; a name with <strong>VD</strong> is a van driver.
-          {' '}Halts are counted but not paid here. Staff are paid on <Link to="/payroll/attendance" className="text-blue-600 underline">Staff Attendance</Link>: monthly salary ÷ days in the period × present days. Final Amount = Duty Amount + Arrears / Bonus − Advances / Deductions.
+          {' '}Halts are counted but not paid here. Final Amount = Duty Amount + Arrears / Bonus − Advances / Deductions.
           {' '}Tick employees and press <strong>Generate Salary</strong> to save them with an S reference number.
         </p>
       </GlassCard>

@@ -49,3 +49,28 @@ export function periodDates(p: Period): string[] {
   }
   return out
 }
+
+// ── Calendar month ────────────────────────────────────────────────────────────
+// Staff Attendance runs by calendar month (1st to the last day), not by the
+// 21st-to-20th pay period. Same shape as a Period, keyed '2026-12'.
+export function calendarMonth(year: number, month: number): Period {
+  const last = new Date(year, month, 0).getDate()
+  return {
+    key: `${year}-${pad(month)}`,
+    fromdate: `${year}-${pad(month)}-01`,
+    todate: `${year}-${pad(month)}-${pad(last)}`,
+    label: `${MONTHS[month - 1]} ${year}`,
+  }
+}
+
+/** The running month first, then the 23 before it. */
+export function recentMonths(): Period[] {
+  let [year, month] = todayISO().split('-').map(Number)
+  const out: Period[] = []
+  for (let i = 0; i < 24; i++) {
+    out.push(calendarMonth(year, month))
+    month -= 1
+    if (month < 1) { month = 12; year -= 1 }
+  }
+  return out
+}

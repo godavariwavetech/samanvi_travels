@@ -7,13 +7,13 @@ import { GlassCard, Button, Select, Label, Input, DataTable, Badge, PageHeader, 
 import type { Column } from '@/components/shared'
 import { payrollService } from '@/services/payroll.service'
 import { formatDate, formatDateTime, todayISO } from '@/lib/utils'
-import { recentPeriods, periodDates } from '@/lib/payPeriod'
+import { recentMonths, periodDates } from '@/lib/payPeriod'
 
 // Pay Roll > Staff Attendance. Every staff member on the register, marked
 // Present or Absent for the day; every day is a working day. The register tab
-// shows a pay period (21st to 20th) day by day with the monthly salary, and
-// Salary Generation pays staff for their present days:
-// monthly salary / days in the period x present days.
+// shows a calendar month (1st to the last day) day by day with the monthly
+// salary: monthly salary / days in the month x present days. Attendance stands
+// on its own - it is not part of Salary Generation.
 
 type Status = 'Present' | 'Absent'
 interface Mark { status: Status | ''; remarks: string }
@@ -121,7 +121,7 @@ export default function StaffAttendancePage() {
   ]
 
   // ── Register ───────────────────────────────────────────────────────────────
-  const periods = useMemo(recentPeriods, [])
+  const periods = useMemo(recentMonths, [])
   const [periodKey, setPeriodKey] = useState(periods[0].key)
   const period = periods.find((p) => p.key === periodKey) ?? periods[0]
   const dates = useMemo(() => periodDates(period), [period])
@@ -263,7 +263,7 @@ export default function StaffAttendancePage() {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-      <PageHeader title="Staff Attendance" subtitle="Mark every staff member Present or Absent each day; the pay period's present days go to Salary Generation" />
+      <PageHeader title="Staff Attendance" subtitle="Mark every staff member Present or Absent each day; the register shows each calendar month" />
       <TopNavTabs tabs={TABS} activeTab={tab} onChange={setTab} />
 
       {tab === 'Daily Attendance' && (<>
@@ -295,7 +295,7 @@ export default function StaffAttendancePage() {
             </div>
           </div>
           <p className="text-xs text-slate-500 mt-3">
-            Every day is a working day. A day left Not Marked is not paid. Attendance can be corrected later; a salary already generated for the period is then flagged on Salary Generation.
+            Every day is a working day. A day left Not Marked is not counted as present. Attendance can be corrected at any time.
           </p>
         </GlassCard>
 
@@ -316,7 +316,7 @@ export default function StaffAttendancePage() {
         <GlassCard className="p-5" colorBar="bg-gradient-to-r from-blue-400 to-indigo-500">
           <div className="flex items-end gap-4 flex-wrap">
             <div className="min-w-[18rem]">
-              <Label>Pay Period <span className="ml-1 font-normal text-slate-500">({formatDate(period.fromdate)} to {formatDate(period.todate)}, {dates.length} days)</span></Label>
+              <Label>Month <span className="ml-1 font-normal text-slate-500">({formatDate(period.fromdate)} to {formatDate(period.todate)}, {dates.length} days)</span></Label>
               <Select value={periodKey} onChange={(e) => { if (pendingCount && !window.confirm(`${pendingCount} attendance change(s) are not saved. Leave them?`)) return; setPending({}); setPeriodKey(e.target.value) }}>
                 {periods.map((p, i) => <option key={p.key} value={p.key}>{p.label}{i === 0 ? ' (current)' : ''}</option>)}
               </Select>
@@ -326,7 +326,7 @@ export default function StaffAttendancePage() {
               <span className="inline-block w-4 h-4 rounded bg-red-500 align-middle ml-3 mr-1" /> Absent
               <span className="inline-block w-4 h-4 rounded bg-slate-100 align-middle ml-3 mr-1" /> Not marked.
               {' '}Click a day to change it (P → A → –); <strong>All P / All A</strong> fill a person's unmarked days. Changed cells have an amber ring until you press Save.
-              {' '}Amount = Monthly Salary ÷ {dates.length} days × Present days; set each Monthly Salary here (saved when you leave the box).
+              {' '}Amount = Monthly Salary ÷ {dates.length} days in the month × Present days; set each Monthly Salary here (saved when you leave the box).
             </p>
           </div>
           <div className="mt-4 flex items-end gap-3 flex-wrap border-t border-slate-100 pt-4">

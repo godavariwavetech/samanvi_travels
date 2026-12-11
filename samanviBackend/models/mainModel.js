@@ -7274,18 +7274,6 @@ function salaryDutyRows(data) {
 exports.getsalaryreportMdl = function (data, callback) {
   var src = salaryDutyRows(data);
   if (!src) return callback(new Error('fromdate and todate are required'));
-  // Staff are paid on attendance (Pay Roll > Staff Attendance): present days
-  // x monthly salary / days in the period. Added after drivers and helpers.
-  var role = String(data.role || '').toLowerCase();
-  var withStaff = role === '' || role === 'staff';
-  var done = callback;
-  callback = function (err, rows) {
-    if (err || !withStaff) return done(err, rows);
-    require('./attendanceModel').staffSalaryRows(String(data.fromdate).slice(0, 10), String(data.todate).slice(0, 10), function (sErr, staffRows) {
-      if (sErr) return done(sErr);
-      done(null, (rows || []).concat(staffRows || []));
-    });
-  };
   if (!src.sql) return callback(null, []);
 
   var QRY_TO_EXEC = `SELECT x.person_type, x.person_id,
