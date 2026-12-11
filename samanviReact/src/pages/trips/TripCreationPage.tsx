@@ -436,7 +436,9 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
     const map: Record<string, any> = {}
     allTrips.forEach((t) => {
       const d = String(t.trip_date ?? t.cts ?? '').split('T')[0]
-      if (d !== tripDate) return
+      // Road Service trips do not take the service's slot: a service can have its
+      // regular trip and any number of Road Service trips the same day.
+      if (d !== tripDate || isRoadService(t.trip_run_status)) return
       if (t.service_no_id) map[String(t.service_no_id)] = t
       // A van service merged into the same driver's trip that day is on that trip.
       String(t.merged_service_ids ?? '').split(',').map((x: string) => x.trim()).filter(Boolean)
@@ -444,6 +446,18 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
     })
     return map
   }, [allTrips, tripDate])
+
+  const roadServiceByRoute = useMemo(() => {
+    const map: Record<string, number> = {}
+    allTrips.forEach((t) => {
+      const d = String(t.trip_date ?? t.cts ?? '').split('T')[0]
+      if (d === tripDate && isRoadService(t.trip_run_status) && t.service_no_id) map[String(t.service_no_id)] = (map[String(t.service_no_id)] ?? 0) + 1
+    })
+    return map
+  }, [allTrips, tripDate])
+  const roadServiceChip = (routeId: number) => roadServiceByRoute[String(routeId)]
+    ? <div className="mt-1"><Badge variant="purple">{roadServiceByRoute[String(routeId)]} Road Service created</Badge></div>
+    : null
 
   // A bus runs one trip a day: once it is on a trip for the date it is not
   // offered to any other service that day. Buses already saved for the date
@@ -1016,7 +1030,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                             return (
                               <tr key={r.id} className="border-b border-slate-100 bg-emerald-50/40">
                                 <td className="py-2 px-3 text-slate-500">{i + 1}</td>
-                                <td className="py-2 px-3 font-semibold text-slate-700">{r.serviceNo}</td>
+                                <td className="py-2 px-3 font-semibold text-slate-700">{r.serviceNo}{roadServiceChip(r.id)}</td>
                                 <td className="py-2 px-3 text-slate-600 text-xs">{existing.line_code || r.line_code || '—'}</td>
                                 <td className="py-2 px-3 text-slate-600 text-xs capitalize">{pickDrop}</td>
                                 <td className="py-2 px-3 text-slate-600 text-xs">{from}</td>
@@ -1066,7 +1080,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                             <tr key={r.id} className={`border-b border-slate-100 align-top ${hired ? 'bg-amber-50/60' : ''}`}>
                               <td className="py-2 px-3 text-slate-500">{i + 1}</td>
                               <td className="py-2 px-3">
-                                <div className="font-semibold text-slate-700">{r.serviceNo}</div>
+                                <div className="font-semibold text-slate-700">{r.serviceNo}</div>{roadServiceChip(r.id)}
                                 <div className="text-xs text-slate-400">{r.serviceFor}</div>
                               </td>
                               <td className="py-2 px-3">
@@ -1199,7 +1213,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                             <tr key={r.id} className="border-b border-slate-100 bg-emerald-50/40">
                               <td className="py-2 px-3 text-slate-500">{i + 1}</td>
                               <td className="py-2 px-3">
-                                <div className="font-semibold text-slate-700">{r.serviceNo}</div>
+                                <div className="font-semibold text-slate-700">{r.serviceNo}</div>{roadServiceChip(r.id)}
                                 <div className="text-xs text-slate-400">{r.fromCity} → {r.toCity}</div>
                               </td>
                               <td className="py-2 px-3 text-slate-700 font-medium">{existing.up_down || r.up_down || <span className="text-slate-300">—</span>}</td>
@@ -1229,7 +1243,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                           <tr key={r.id} className="border-b border-slate-100 align-top">
                             <td className="py-2 px-3 text-slate-500">{i + 1}</td>
                             <td className="py-2 px-3">
-                              <div className="font-semibold text-slate-700">{r.serviceNo}</div>
+                              <div className="font-semibold text-slate-700">{r.serviceNo}</div>{roadServiceChip(r.id)}
                               <div className="text-xs text-slate-400">{r.fromCity} → {r.toCity}</div>
                             </td>
                             <td className="py-2 px-3">

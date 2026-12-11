@@ -5697,6 +5697,8 @@ exports.mergeVanTripsByDriver = function (trip_date, rows, callback) {
   };
   var groups = {}, order = [];
   rows.forEach(function (r) {
+    // A Road Service trip stays a trip of its own.
+    if (s(r.trip_run_status) === 'Road Service') return;
     var k = exports.vanDriverKey(r);
     if (!k) return;
     if (!groups[k]) { groups[k] = []; order.push(k); }
@@ -5711,7 +5713,7 @@ exports.mergeVanTripsByDriver = function (trip_date, rows, callback) {
   order.forEach(function (k) { if (k.indexOf('d:') === 0) ids.push(k.slice(2)); else mobiles.push(k.slice(2)); });
   // Authorization lives in trip_authorizations (when that table exists).
   var authSel = tripAuthTable.present ? ', (SELECT ta.authorized_at FROM trip_authorizations ta WHERE ta.c_number = t.c_number LIMIT 1) AS authorized_at' : '';
-  sqldb.query("SELECT t.id, t.c_number, t.bus_no, t.service_no, t.service_no_id, t.line_code, t.booking_amount, t.remarks, t.driver1_id, t.driver1_name, t.opt_driver1_mobile, t.trip_run_status, t.status, t.admin_status" + authSel + " FROM trip_created t WHERE t.d_in = 0 AND t.vehicle_type = 'van' AND t.trip_date = ? AND (t.trip_run_status IS NULL OR t.trip_run_status <> 'Halt') AND (t.driver1_id IN (?) OR (t.driver1_name LIKE 'opting%' AND t.opt_driver1_mobile IN (?))) ORDER BY t.id",
+  sqldb.query("SELECT t.id, t.c_number, t.bus_no, t.service_no, t.service_no_id, t.line_code, t.booking_amount, t.remarks, t.driver1_id, t.driver1_name, t.opt_driver1_mobile, t.trip_run_status, t.status, t.admin_status" + authSel + " FROM trip_created t WHERE t.d_in = 0 AND t.vehicle_type = 'van' AND t.trip_date = ? AND (t.trip_run_status IS NULL OR t.trip_run_status NOT IN ('Halt', 'Road Service')) AND (t.driver1_id IN (?) OR (t.driver1_name LIKE 'opting%' AND t.opt_driver1_mobile IN (?))) ORDER BY t.id",
     [trip_date, ids.length ? ids : ['-'], mobiles.length ? mobiles : ['-']], function (err, saved) {
     if (err) return callback(err);
     var savedByKey = {};
@@ -5877,11 +5879,13 @@ exports.bulkCreateTripsNow = function (trip_date, rows, userId, usrNm, callback)
     var byService = function (then) {
       if (!serviceIds.length) return then();
       // A van service merged into another trip of the same driver is taken too.
-      sqldb.query('SELECT service_no_id FROM trip_created WHERE d_in = 0 AND trip_date = ? AND service_no_id IN (?) UNION SELECT ms.service_no_id FROM trip_merged_services ms JOIN trip_created t ON t.id = ms.trip_id AND t.d_in = 0 WHERE t.trip_date = ? AND ms.service_no_id IN (?)', [trip_date, serviceIds, trip_date, serviceIds.map(String)], function (err, rows) {
+      // Road Service trips neither take a service's slot nor need a free one.
+      sqldb.query("SELECT service_no_id FROM trip_created WHERE d_in = 0 AND trip_date = ? AND COALESCE(trip_run_status, '') <> 'Road Service' AND service_no_id IN (?) UNION SELECT ms.service_no_id FROM trip_merged_services ms JOIN trip_created t ON t.id = ms.trip_id AND t.d_in = 0 WHERE t.trip_date = ? AND ms.service_no_id IN (?)", [trip_date, serviceIds, trip_date, serviceIds.map(String)], function (err, rows) {
         if (err || !rows) return then();
         var taken = {};
         rows.forEach(function (x) { taken[String(x.service_no_id)] = true; });
         toInsert = toInsert.filter(function (r) {
+          if (isRoadService(r)) return true;
           if (r.service_no_id != null && r.service_no_id !== '' && taken[String(r.service_no_id)]) { skipped++; return false; }
           return true;
         });
