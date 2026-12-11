@@ -13,6 +13,7 @@ import { mastersService } from '@/services/masters.service'
 import { accountingService } from '@/services/accounting.service'
 import { balStr, balCls, signedBalance } from '@/lib/ledgerFormat'
 import { useCanReviseApproved } from '@/lib/approvedEditors'
+import { VanTripCounts } from './VanTripCounts'
 
 const today = todayISO()
 
@@ -1370,6 +1371,9 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* ── Van trip count per van / per driver ── */}
+      {vehicleType === 'Van' && <VanTripCounts trips={allTrips} />}
 
       {/* ── Trip Records Table ── */}
       <DataTable
