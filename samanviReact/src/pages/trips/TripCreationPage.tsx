@@ -16,7 +16,11 @@ import { useCanReviseApproved } from '@/lib/approvedEditors'
 
 const today = todayISO()
 
-type TripRunStatus = 'Running' | 'Halt' | 'Full Trip'
+// Road Service: the bus is out on road service, and a bus on it may be picked
+// for more than one trip that day (the one-bus-a-day rule does not apply).
+type TripRunStatus = 'Running' | 'Halt' | 'Full Trip' | 'Road Service'
+const ROAD_SERVICE = 'Road Service'
+const isRoadService = (v: unknown) => String(v ?? '').trim() === ROAD_SERVICE
 
 type GridRow = {
   status: TripRunStatus
@@ -76,7 +80,7 @@ const dateColumn: Column = { label: 'Date', key: 'trip_date', render: (v) => for
 // The run status a trip was created with, shown beside its Created tag on the sheet.
 const runStatusBadge = (v: unknown) => {
   const st = String(v ?? '').trim() || 'Running'
-  return <Badge variant={st === 'Halt' ? 'danger' : st === 'Full Trip' ? 'info' : 'warning'}>{st}</Badge>
+  return <Badge variant={st === 'Halt' ? 'danger' : st === 'Full Trip' ? 'info' : st === ROAD_SERVICE ? 'purple' : 'warning'}>{st}</Badge>
 }
 const dashOr = (v: unknown) => String(v ?? '').trim() ? String(v) : <span className="text-slate-300">—</span>
 
@@ -94,8 +98,8 @@ const makeColumns = (hireBusNos: Set<string>, kind: 'Bus' | 'Van'): Column[] => 
   dateColumn,
   {
     label: 'Status', key: 'trip_run_status', filterable: true,
-    filterOptions: [{ label: 'Running', value: 'Running' }, { label: 'Full Trip', value: 'Full Trip' }, { label: 'Halt', value: 'Halt' }],
-    render: (v) => <Badge variant={v === 'Halt' ? 'danger' : v === 'Full Trip' ? 'info' : 'success'}>{String(v ?? 'Running')}</Badge>,
+    filterOptions: [{ label: 'Running', value: 'Running' }, { label: 'Full Trip', value: 'Full Trip' }, { label: 'Road Service', value: 'Road Service' }, { label: 'Halt', value: 'Halt' }],
+    render: (v) => <Badge variant={v === 'Halt' ? 'danger' : v === 'Full Trip' ? 'info' : v === 'Road Service' ? 'purple' : 'success'}>{String(v ?? 'Running')}</Badge>,
   },
   {
     label: 'Van No', key: 'bus_no', filterable: true,
@@ -160,8 +164,8 @@ const makeColumns = (hireBusNos: Set<string>, kind: 'Bus' | 'Van'): Column[] => 
   dateColumn,
   {
     label: 'Status', key: 'trip_run_status', filterable: true,
-    filterOptions: [{ label: 'Running', value: 'Running' }, { label: 'Full Trip', value: 'Full Trip' }, { label: 'Halt', value: 'Halt' }],
-    render: (v) => <Badge variant={v === 'Halt' ? 'danger' : v === 'Full Trip' ? 'info' : 'success'}>{String(v ?? 'Running')}</Badge>,
+    filterOptions: [{ label: 'Running', value: 'Running' }, { label: 'Full Trip', value: 'Full Trip' }, { label: 'Road Service', value: 'Road Service' }, { label: 'Halt', value: 'Halt' }],
+    render: (v) => <Badge variant={v === 'Halt' ? 'danger' : v === 'Full Trip' ? 'info' : v === 'Road Service' ? 'purple' : 'success'}>{String(v ?? 'Running')}</Badge>,
   },
   {
     label: 'Bus No', key: 'bus_no', filterable: true,
@@ -450,7 +454,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
     const set = new Set<string>()
     allTrips.forEach((t) => {
       const d = String(t.trip_date ?? t.cts ?? '').split('T')[0]
-      if (d === tripDate && String(t.vehicle_type ?? '') !== 'van' && t.bus_no) set.add(String(t.bus_no))
+      if (d === tripDate && String(t.vehicle_type ?? '') !== 'van' && t.bus_no && !isRoadService(t.trip_run_status)) set.add(String(t.bus_no))
     })
     return set
   }, [allTrips, tripDate])
@@ -458,23 +462,25 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
     const own = gridRows[routeId]?.bus_no ?? ''
     const pickedElsewhere = new Set(
       Object.entries(gridRows)
-        .filter(([id, row]) => Number(id) !== routeId && !existingByRoute[id] && row.bus_no)
+        .filter(([id, row]) => Number(id) !== routeId && !existingByRoute[id] && row.bus_no && !isRoadService(row.status))
         .map(([, row]) => String(row.bus_no)))
+    // A Road Service row may take any bus, even one already out that day.
+    if (isRoadService(gridRows[routeId]?.status)) return busOptions
     return busOptions.filter((o) => o.value === own || (!busesOnDate.has(o.value) && !pickedElsewhere.has(o.value)))
   }
   // Same rule when editing a bus trip: buses on any other bus trip that date
   // are out, the trip's own bus stays.
   const editBusOptions = useMemo(() => {
-    if (!editRow || editRow.vehicle_type === 'van') return busOptions
+    if (!editRow || editRow.vehicle_type === 'van' || isRoadService(editForm.trip_run_status)) return busOptions
     const date = String(editRow.trip_date ?? '').split('T')[0]
     const taken = new Set<string>()
     allTrips.forEach((t) => {
       if (t.id === editRow.id) return
       const d = String(t.trip_date ?? t.cts ?? '').split('T')[0]
-      if (d === date && String(t.vehicle_type ?? '') !== 'van' && t.bus_no) taken.add(String(t.bus_no))
+      if (d === date && String(t.vehicle_type ?? '') !== 'van' && t.bus_no && !isRoadService(t.trip_run_status)) taken.add(String(t.bus_no))
     })
     return busOptions.filter((o) => o.value === String(editRow.bus_no ?? '') || !taken.has(o.value))
-  }, [editRow, allTrips, busOptions])
+  }, [editRow, editForm.trip_run_status, allTrips, busOptions])
   const editVehicleOptions = useMemo(() => editRow?.vehicle_type === 'van'
     ? vanOptions
     : [{ value: 'N/A', label: 'N/A (Release bus)' }, ...editBusOptions],
@@ -942,6 +948,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                   const dayTrips = allTrips.filter((t) => String(t.trip_date ?? t.cts ?? '').split('T')[0] === tripDate
                     && (String(t.vehicle_type ?? '') === 'van') === isVan)
                   const halted = dayTrips.filter((t) => String(t.trip_run_status ?? '') === 'Halt').length
+                  const roadService = dayTrips.filter((t) => isRoadService(t.trip_run_status)).length
                   const routes = isVan ? vanRoutes : busRoutes
                   const covered = routes.filter((r) => existingByRoute[String(r.id)]).length
                   const ready = isVan ? readyVanRows.length : filledRoutes.length + haltRoutes.length
@@ -953,7 +960,8 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                   return (
                     <div className="flex items-center gap-2 flex-wrap pb-0.5">
                       {chip(`${vehicleType} Trips`, dayTrips.length, 'border-blue-200 bg-blue-50 text-blue-700')}
-                      {chip('Running', dayTrips.length - halted, 'border-emerald-200 bg-emerald-50 text-emerald-700')}
+                      {chip('Running', dayTrips.length - halted - roadService, 'border-emerald-200 bg-emerald-50 text-emerald-700')}
+                      {chip('Road Service', roadService, 'border-purple-200 bg-purple-50 text-purple-700')}
                       {chip('Halt', halted, 'border-amber-200 bg-amber-50 text-amber-700')}
                       {chip('Services Done', `${covered} / ${routes.length}`, 'border-slate-200 bg-slate-50 text-slate-700')}
                       {chip('Ready to Submit', ready, 'border-indigo-200 bg-indigo-50 text-indigo-700')}
@@ -1078,6 +1086,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                                 >
                                   <option value="Running">Running</option>
                                   <option value="Full Trip">Full Trip</option>
+                                  <option value="Road Service">Road Service</option>
                                   <option value="Halt">Halt</option>
                                 </select>
                               </td>
@@ -1242,6 +1251,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                               >
                                 <option value="Running">Running</option>
                                 <option value="Full Trip">Full Trip</option>
+                                <option value="Road Service">Road Service</option>
                                 <option value="Halt">Halt</option>
                               </select>
                             </td>
@@ -1412,6 +1422,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                   <Select value={editForm.trip_run_status} disabled={vanFiled} onChange={(e) => patchEdit({ trip_run_status: e.target.value })}>
                     <option value="Running">Running</option>
                     <option value="Full Trip">Full Trip</option>
+                    <option value="Road Service">Road Service</option>
                     <option value="Halt">Halt</option>
                   </Select>
                 </div>

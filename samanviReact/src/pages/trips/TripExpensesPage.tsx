@@ -1801,8 +1801,8 @@ export default function TripExpensesPage() {
       // Halt Beta rather than the running betas, so it is worth seeing before
       // the expense is opened. Rows from before the column existed ran.
       label: 'Status', key: 'trip_run_status', filterable: true,
-      filterOptions: [{ label: 'Running', value: 'Running' }, { label: 'Full Trip', value: 'Full Trip' }, { label: 'Halt', value: 'Halt' }],
-      render: (v) => <Badge variant={v === 'Halt' ? 'danger' : v === 'Full Trip' ? 'info' : 'success'}>{String(v || 'Running')}</Badge>,
+      filterOptions: [{ label: 'Running', value: 'Running' }, { label: 'Full Trip', value: 'Full Trip' }, { label: 'Road Service', value: 'Road Service' }, { label: 'Halt', value: 'Halt' }],
+      render: (v) => <Badge variant={v === 'Halt' ? 'danger' : v === 'Full Trip' ? 'info' : v === 'Road Service' ? 'purple' : 'success'}>{String(v || 'Running')}</Badge>,
     },
     { label: 'Bus No', key: 'bus_no', filterable: true },
     { label: 'Service For', key: 'trip_for', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },

@@ -133,6 +133,7 @@ const NAV_ITEMS: NavItem[] = [
   {
     id: 'payroll', label: 'Pay Roll', icon: Briefcase,
     children: [
+      { label: 'Staff Attendance',  path: '/payroll/attendance' },
       { label: 'Salary Generation', path: '/payroll/generation' },
       { label: 'Salary Payment',    path: '/payroll/payment' },
       { label: 'Salary Statement',  path: '/payroll/statement' },

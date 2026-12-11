@@ -5537,8 +5537,11 @@ exports.tripcreated = function (c_id, c_number, data, callback) {
     var guardBus = function (next) {
       var newBus = data.bus_no;
       var releaseBus = /^n\/?a$/i.test(String(newBus || '').trim());
+      // A Road Service trip may share its bus with other trips that day.
+      var status = data.trip_run_status !== undefined ? data.trip_run_status : before.trip_run_status;
+      if (String(status || '').trim() === 'Road Service') return next();
       if (String(before.vehicle_type || '') === 'van' || newBus === undefined || !String(newBus || '') || releaseBus || String(newBus) === String(before.bus_no || '')) return next();
-      sqldb.query("SELECT c_number FROM trip_created WHERE d_in = 0 AND trip_date = ? AND bus_no = ? AND (vehicle_type IS NULL OR vehicle_type <> 'van') AND id <> ? LIMIT 1",
+      sqldb.query("SELECT c_number FROM trip_created WHERE d_in = 0 AND trip_date = ? AND bus_no = ? AND (vehicle_type IS NULL OR vehicle_type <> 'van') AND COALESCE(trip_run_status, '') <> 'Road Service' AND id <> ? LIMIT 1",
         [before.trip_date, newBus, Number(data.id)], function (gErr, gRows) {
           if (!gErr && gRows && gRows.length) return callback(null, { affectedRows: 0, conflict: 'Bus ' + newBus + ' is already on trip ' + gRows[0].c_number + ' that day' });
           next();
@@ -5866,7 +5869,10 @@ exports.bulkCreateTripsNow = function (trip_date, rows, userId, usrNm, callback)
   // A halted service is saved with bus N/A (no bus ran), so N/A is not a bus
   // that can be double-booked - any number of halted services may carry it.
   var noBus = function (v) { return /^n\/?a$/i.test(String(v || '').trim()); };
-  var busNos = toInsert.filter(function (r) { return !isVanRow(r) && r.bus_no && !noBus(r.bus_no); }).map(function (r) { return r.bus_no; });
+  // A Road Service trip may use a bus already out that day, and does not hold
+  // the bus against other trips either.
+  var isRoadService = function (r) { return String(r.trip_run_status || '').trim() === 'Road Service'; };
+  var busNos = toInsert.filter(function (r) { return !isVanRow(r) && !isRoadService(r) && r.bus_no && !noBus(r.bus_no); }).map(function (r) { return r.bus_no; });
   var dedupe = function (next) {
     var byService = function (then) {
       if (!serviceIds.length) return then();
@@ -5884,11 +5890,11 @@ exports.bulkCreateTripsNow = function (trip_date, rows, userId, usrNm, callback)
     };
     var byBus = function (then) {
       if (!busNos.length) return then();
-      sqldb.query("SELECT bus_no FROM trip_created WHERE d_in = 0 AND trip_date = ? AND (vehicle_type IS NULL OR vehicle_type <> 'van') AND bus_no IN (?)", [trip_date, busNos], function (err, rows) {
+      sqldb.query("SELECT bus_no FROM trip_created WHERE d_in = 0 AND trip_date = ? AND (vehicle_type IS NULL OR vehicle_type <> 'van') AND COALESCE(trip_run_status, '') <> 'Road Service' AND bus_no IN (?)", [trip_date, busNos], function (err, rows) {
         var out = {};
         (rows || []).forEach(function (x) { out[String(x.bus_no)] = true; });
         toInsert = toInsert.filter(function (r) {
-          if (isVanRow(r) || !r.bus_no || noBus(r.bus_no)) return true;
+          if (isVanRow(r) || isRoadService(r) || !r.bus_no || noBus(r.bus_no)) return true;
           if (out[String(r.bus_no)]) { skippedBus++; return false; }
           out[String(r.bus_no)] = true;
           return true;
@@ -7268,6 +7274,18 @@ function salaryDutyRows(data) {
 exports.getsalaryreportMdl = function (data, callback) {
   var src = salaryDutyRows(data);
   if (!src) return callback(new Error('fromdate and todate are required'));
+  // Staff are paid on attendance (Pay Roll > Staff Attendance): present days
+  // x monthly salary / days in the period. Added after drivers and helpers.
+  var role = String(data.role || '').toLowerCase();
+  var withStaff = role === '' || role === 'staff';
+  var done = callback;
+  callback = function (err, rows) {
+    if (err || !withStaff) return done(err, rows);
+    require('./attendanceModel').staffSalaryRows(String(data.fromdate).slice(0, 10), String(data.todate).slice(0, 10), function (sErr, staffRows) {
+      if (sErr) return done(sErr);
+      done(null, (rows || []).concat(staffRows || []));
+    });
+  };
   if (!src.sql) return callback(null, []);
 
   var QRY_TO_EXEC = `SELECT x.person_type, x.person_id,

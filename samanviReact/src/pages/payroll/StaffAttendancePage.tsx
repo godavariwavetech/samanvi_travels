@@ -1,0 +1,287 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { motion } from 'motion/react'
+import { CalendarCheck, CheckCircle2, XCircle, CircleDashed, Users, Save, CalendarRange } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
+import { GlassCard, Button, Select, Label, Input, DataTable, Badge, PageHeader, TopNavTabs, DateRangePicker } from '@/components/shared'
+import type { Column } from '@/components/shared'
+import { payrollService } from '@/services/payroll.service'
+import { formatDate, formatDateTime, todayISO } from '@/lib/utils'
+import { recentPeriods, periodDates } from '@/lib/payPeriod'
+
+// Pay Roll > Staff Attendance. Every staff member on the register, marked
+// Present or Absent for the day; every day is a working day. The register tab
+// shows a pay period (21st to 20th) day by day with the monthly salary, and
+// Salary Generation pays staff for their present days:
+// monthly salary / days in the period x present days.
+
+type Status = 'Present' | 'Absent'
+interface Mark { status: Status | ''; remarks: string }
+
+const rupees = (v: unknown) => `₹${Number(v ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+const TABS = ['Daily Attendance', 'Attendance Register']
+
+export default function StaffAttendancePage() {
+  const qc = useQueryClient()
+  const today = todayISO()
+  const [tab, setTab] = useState(TABS[0])
+  const [date, setDate] = useState(today)
+  const [marks, setMarks] = useState<Record<string, Mark>>({})
+  const [dirty, setDirty] = useState(false)
+  const [dayFilters, setDayFilters] = useState<Record<string, string[]>>({})
+
+  // ── Daily ──────────────────────────────────────────────────────────────────
+  const { data: dayRes, isLoading: dayLoading } = useQuery({
+    queryKey: ['staff-attendance', date],
+    queryFn: () => payrollService.getStaffAttendance({ date }),
+  })
+  const staff: any[] = dayRes?.data ?? []
+  // The saved marks of the day are the starting point; edits stay local until Save.
+  useEffect(() => {
+    const m: Record<string, Mark> = {}
+    staff.forEach((s) => { m[s.staff_id] = { status: (s.status as Status) || '', remarks: s.remarks ?? '' } })
+    setMarks(m)
+    setDirty(false)
+  }, [dayRes]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const setMark = (id: string, patch: Partial<Mark>) => {
+    setMarks((prev) => ({ ...prev, [id]: { ...(prev[id] ?? { status: '', remarks: '' }), ...patch } }))
+    setDirty(true)
+  }
+  const markAll = (status: Status) => {
+    setMarks((prev) => {
+      const next = { ...prev }
+      staff.forEach((s) => { next[s.staff_id] = { ...(next[s.staff_id] ?? { remarks: '' }), status } })
+      return next
+    })
+    setDirty(true)
+  }
+
+  const counts = useMemo(() => {
+    let present = 0, absent = 0
+    staff.forEach((s) => { const st = marks[s.staff_id]?.status; if (st === 'Present') present++; else if (st === 'Absent') absent++ })
+    return { total: staff.length, present, absent, notMarked: staff.length - present - absent }
+  }, [staff, marks])
+
+  // Locked from the first click until the save settles: no double save.
+  const savingRef = useRef(false)
+  const { mutate: saveDay, isPending: saving } = useMutation({
+    mutationFn: () => payrollService.saveStaffAttendance({
+      date,
+      rows: staff.filter((s) => marks[s.staff_id]?.status).map((s) => ({ staff_id: s.staff_id, status: marks[s.staff_id].status, remarks: marks[s.staff_id].remarks })),
+    }),
+    onSuccess: (res) => {
+      if (res?.status !== 200) { toast.error(res?.message || 'Failed to save attendance'); return }
+      toast.success(`${res.message} on ${formatDate(date)}`)
+      setDirty(false)
+      qc.invalidateQueries({ queryKey: ['staff-attendance', date] })
+      qc.invalidateQueries({ queryKey: ['staff-attendance-register'] })
+    },
+    onError: () => toast.error('Server error'),
+    onSettled: () => { savingRef.current = false },
+  })
+  const handleSave = () => {
+    if (savingRef.current || saving) return
+    if (counts.present + counts.absent === 0) { toast.error('Mark at least one staff member Present or Absent'); return }
+    savingRef.current = true
+    saveDay()
+  }
+
+  const rows = staff.map((s) => ({ ...s, _status: marks[s.staff_id]?.status || 'Not marked' }))
+  const dayColumns: Column[] = [
+    { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
+    { label: 'Staff ID', key: 'id_number', filterable: true, render: (v) => <span className="font-mono text-xs text-slate-600">{String(v || '—')}</span> },
+    { label: 'Name', key: 'name', filterable: true, render: (v) => <span className="font-bold text-slate-800">{String(v ?? '—')}</span> },
+    { label: 'Designation', key: 'designation', filterable: true, render: (v) => v ? <Badge variant="slate">{String(v)}</Badge> : <span className="text-slate-300">—</span> },
+    { label: 'Mobile', key: 'mobile', render: (v) => <span className="text-sm text-slate-600">{String(v || '—')}</span> },
+    {
+      label: 'Attendance', key: '_status', filterable: true,
+      filterOptions: [{ label: 'Present', value: 'Present' }, { label: 'Absent', value: 'Absent' }, { label: 'Not marked', value: 'Not marked' }],
+      render: (_v, r: any) => {
+        const st = marks[r.staff_id]?.status
+        const btn = (value: Status, Icon: typeof CheckCircle2, on: string) => (
+          <button type="button" onClick={() => setMark(r.staff_id, { status: value })}
+            className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border text-sm font-semibold transition-all ${st === value ? on : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50'}`}>
+            <Icon className="w-4 h-4" /> {value}
+          </button>
+        )
+        return (
+          <div className="flex items-center gap-2">
+            {btn('Present', CheckCircle2, 'border-emerald-500 bg-emerald-500 text-white shadow-sm')}
+            {btn('Absent', XCircle, 'border-red-500 bg-red-500 text-white shadow-sm')}
+          </div>
+        )
+      },
+    },
+    {
+      label: 'Remarks', key: 'remarks',
+      render: (_v, r: any) => <Input className="h-9 w-48" placeholder="Remarks" value={marks[r.staff_id]?.remarks ?? ''} onChange={(e) => setMark(r.staff_id, { remarks: e.target.value })} />,
+    },
+    { label: 'Last Marked', key: 'marked_by_name', render: (v, r: any) => v ? <div className="text-xs"><div className="font-medium text-slate-700">{String(v)}</div><div className="text-slate-400">{formatDateTime(r.marked_at)}</div></div> : <span className="text-slate-300">—</span> },
+  ]
+
+  // ── Register ───────────────────────────────────────────────────────────────
+  const periods = useMemo(recentPeriods, [])
+  const [periodKey, setPeriodKey] = useState(periods[0].key)
+  const period = periods.find((p) => p.key === periodKey) ?? periods[0]
+  const dates = useMemo(() => periodDates(period), [period])
+  const [regFilters, setRegFilters] = useState<Record<string, string[]>>({})
+  const { data: regRes, isLoading: regLoading } = useQuery({
+    queryKey: ['staff-attendance-register', period.fromdate, period.todate],
+    queryFn: () => payrollService.getStaffAttendanceRegister({ fromdate: period.fromdate, todate: period.todate }),
+    enabled: tab === 'Attendance Register',
+  })
+  const [salaryEdits, setSalaryEdits] = useState<Record<string, string>>({})
+  const { mutate: saveSalary } = useMutation({
+    mutationFn: (v: { staff_id: string; monthly_salary: number }) => payrollService.setStaffMonthlySalary(v),
+    onSuccess: (res) => {
+      if (res?.status !== 200) { toast.error(res?.message || 'Failed to save salary'); return }
+      toast.success(res.message || 'Saved')
+      qc.invalidateQueries({ queryKey: ['staff-attendance-register'] })
+    },
+    onError: () => toast.error('Server error'),
+  })
+  const commitSalary = (r: any) => {
+    const raw = salaryEdits[r.staff_id]
+    if (raw === undefined) return
+    const n = Number(raw)
+    if (raw.trim() === '' || !Number.isFinite(n) || n < 0) { toast.error('Monthly salary must be 0 or more'); return }
+    if (n !== Number(r.monthly_salary)) saveSalary({ staff_id: r.staff_id, monthly_salary: n })
+    setSalaryEdits((prev) => { const next = { ...prev }; delete next[r.staff_id]; return next })
+  }
+
+  const regRows: any[] = useMemo(() => (regRes?.data ?? []).map((r: any) => {
+    const vals = dates.map((d) => r.days?.[d])
+    const present = vals.filter((v) => v === 'Present').length
+    const absent = vals.filter((v) => v === 'Absent').length
+    const perDay = dates.length ? Number(r.monthly_salary) / dates.length : 0
+    return { ...r, present, absent, not_marked: dates.length - present - absent, per_day: Math.round(perDay * 100) / 100, amount: Math.round(perDay * present) }
+  }), [regRes, dates])
+
+  const regColumns: Column[] = useMemo(() => [
+    { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
+    { label: 'Name', key: 'name', filterable: true, render: (v, r: any) => <div><div className="font-bold text-slate-800 whitespace-nowrap">{String(v ?? '—')}</div><div className="text-[10px] text-slate-400">{r.id_number} · {r.designation || '—'}</div></div> },
+    {
+      label: 'Monthly Salary (₹)', key: 'monthly_salary', align: 'right',
+      render: (v, r: any) => (
+        <Input type="number" min={0} className="h-9 w-28 text-right" value={salaryEdits[r.staff_id] ?? String(Number(v) || '')} placeholder="0"
+          onChange={(e) => setSalaryEdits((prev) => ({ ...prev, [r.staff_id]: e.target.value }))}
+          onBlur={() => commitSalary(r)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+      ),
+    },
+    ...dates.map((d): Column => ({
+      label: d.slice(8), key: `day_${d}`, align: 'center',
+      headerClassName: d === today ? 'bg-indigo-700' : undefined,
+      render: (_v, r: any) => {
+        const st = r.days?.[d]
+        if (d > today) return <span className="text-slate-200">·</span>
+        return (
+          <button type="button" title={`${formatDate(d)}: ${st || 'Not marked'} - click to open the day`}
+            onClick={() => { setDate(d); setTab('Daily Attendance') }}
+            className={`w-7 h-7 rounded-md text-[11px] font-bold ${st === 'Present' ? 'bg-emerald-500 text-white' : st === 'Absent' ? 'bg-red-500 text-white' : 'bg-slate-100 text-slate-400'}`}>
+            {st === 'Present' ? 'P' : st === 'Absent' ? 'A' : '–'}
+          </button>
+        )
+      },
+    })),
+    { label: 'Present', key: 'present', align: 'center', render: (v) => <span className="font-bold text-emerald-600">{String(v)}</span> },
+    { label: 'Absent', key: 'absent', align: 'center', render: (v) => <span className="font-bold text-red-600">{String(v)}</span> },
+    { label: 'Not Marked', key: 'not_marked', align: 'center', render: (v) => <span className="text-slate-500">{String(v)}</span> },
+    { label: 'Per Day (₹)', key: 'per_day', align: 'right', render: (v) => <span className="text-slate-600">{rupees(v)}</span> },
+    { label: 'Amount (₹)', key: 'amount', align: 'right', render: (v) => <span className="font-extrabold text-emerald-600">{rupees(v)}</span> },
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [dates, today, salaryEdits])
+
+  const sumOf = (list: any[], k: string) => list.reduce((s, r) => s + (Number(r[k]) || 0), 0)
+
+  return (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
+      <PageHeader title="Staff Attendance" subtitle="Mark every staff member Present or Absent each day; the pay period's present days go to Salary Generation" />
+      <TopNavTabs tabs={TABS} activeTab={tab} onChange={setTab} />
+
+      {tab === 'Daily Attendance' && (<>
+        <GlassCard className="p-5" colorBar="bg-gradient-to-r from-emerald-400 to-teal-500">
+          <div className="flex items-end gap-4 flex-wrap">
+            <div>
+              <Label>Date <span className="text-red-500">*</span></Label>
+              <DateRangePicker single max={today} from={date} to={date}
+                onChange={(r) => { if (!r.fromdate) return; if (dirty && !window.confirm('Attendance changes for this date are not saved. Leave them?')) return; setDate(r.fromdate) }} />
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              {[
+                { label: 'Staff', value: counts.total, icon: Users, cls: 'border-blue-200 bg-blue-50 text-blue-700' },
+                { label: 'Present', value: counts.present, icon: CheckCircle2, cls: 'border-emerald-200 bg-emerald-50 text-emerald-700' },
+                { label: 'Absent', value: counts.absent, icon: XCircle, cls: 'border-red-200 bg-red-50 text-red-700' },
+                { label: 'Not Marked', value: counts.notMarked, icon: CircleDashed, cls: 'border-slate-200 bg-slate-50 text-slate-600' },
+              ].map((c) => (
+                <div key={c.label} className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold ${c.cls}`}>
+                  <c.icon className="w-4 h-4" /> {c.label}: <span className="text-sm font-black">{c.value}</span>
+                </div>
+              ))}
+            </div>
+            <div className="ml-auto flex items-center gap-2 flex-wrap">
+              <Button variant="ghost" onClick={() => markAll('Present')} disabled={!staff.length}><CheckCircle2 className="w-4 h-4 text-emerald-600" /> All Present</Button>
+              <Button variant="ghost" onClick={() => markAll('Absent')} disabled={!staff.length}><XCircle className="w-4 h-4 text-red-600" /> All Absent</Button>
+              <Button onClick={handleSave} disabled={saving || !dirty}>
+                <Save className="w-4 h-4" /> {saving ? 'Saving…' : dirty ? 'Save Attendance' : 'Saved'}
+              </Button>
+            </div>
+          </div>
+          <p className="text-xs text-slate-500 mt-3">
+            Every day is a working day. A day left Not Marked is not paid. Attendance can be corrected later; a salary already generated for the period is then flagged on Salary Generation.
+          </p>
+        </GlassCard>
+
+        <DataTable
+          title={`Attendance — ${formatDate(date)}`}
+          columns={dayColumns}
+          data={rows}
+          loading={dayLoading}
+          actions={[]}
+          rowKey={(r: any) => String(r.staff_id)}
+          columnFilters={dayFilters}
+          onColumnFilterChange={(k, v) => setDayFilters((prev) => ({ ...prev, [k]: v }))}
+          icon={<CalendarCheck className="w-5 h-5 text-emerald-500" />}
+        />
+      </>)}
+
+      {tab === 'Attendance Register' && (<>
+        <GlassCard className="p-5" colorBar="bg-gradient-to-r from-blue-400 to-indigo-500">
+          <div className="flex items-end gap-4 flex-wrap">
+            <div className="min-w-[18rem]">
+              <Label>Pay Period <span className="ml-1 font-normal text-slate-500">({formatDate(period.fromdate)} to {formatDate(period.todate)}, {dates.length} days)</span></Label>
+              <Select value={periodKey} onChange={(e) => setPeriodKey(e.target.value)}>
+                {periods.map((p, i) => <option key={p.key} value={p.key}>{p.label}{i === 0 ? ' (current)' : ''}</option>)}
+              </Select>
+            </div>
+            <p className="text-xs text-slate-500 flex-1 min-w-[16rem]">
+              <span className="inline-block w-4 h-4 rounded bg-emerald-500 align-middle mr-1" /> Present
+              <span className="inline-block w-4 h-4 rounded bg-red-500 align-middle ml-3 mr-1" /> Absent
+              <span className="inline-block w-4 h-4 rounded bg-slate-100 align-middle ml-3 mr-1" /> Not marked.
+              {' '}Click a day to open it. Amount = Monthly Salary ÷ {dates.length} days × Present days; set each Monthly Salary here (saved when you leave the box).
+            </p>
+          </div>
+        </GlassCard>
+        <DataTable
+          title={`Attendance Register — ${period.label}`}
+          columns={regColumns}
+          data={regRows}
+          loading={regLoading}
+          actions={[]}
+          rowKey={(r: any) => String(r.staff_id)}
+          columnFilters={regFilters}
+          onColumnFilterChange={(k, v) => setRegFilters((prev) => ({ ...prev, [k]: v }))}
+          footer={(list) => ({
+            _idx: 'Total',
+            monthly_salary: rupees(sumOf(list, 'monthly_salary')),
+            present: sumOf(list, 'present'),
+            absent: sumOf(list, 'absent'),
+            not_marked: sumOf(list, 'not_marked'),
+            amount: <span className="text-emerald-700">{rupees(sumOf(list, 'amount'))}</span>,
+          })}
+          icon={<CalendarRange className="w-5 h-5 text-blue-500" />}
+        />
+      </>)}
+    </motion.div>
+  )
+}

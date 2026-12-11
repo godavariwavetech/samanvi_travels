@@ -59,6 +59,8 @@ function TripStatusBadge({ status }: { status: string }) {
     ? 'bg-red-50 text-red-700 border-red-200'
     : s === 'Full Trip'
       ? 'bg-sky-50 text-sky-700 border-sky-200'
+      : s === 'Road Service'
+      ? 'bg-purple-50 text-purple-700 border-purple-200'
       : 'bg-emerald-50 text-emerald-700 border-emerald-200'
   return (
     <span className={`inline-block text-[10px] font-bold px-1.5 py-0.5 rounded border whitespace-nowrap ${tone}`}>

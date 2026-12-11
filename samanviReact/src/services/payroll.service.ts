@@ -11,6 +11,11 @@ export const payrollService = {
   generateSalary: (data: unknown) => api.post('/generatesalary', data).then((r) => r.data),
   updateGeneratedSalary: (data: unknown) => api.post('/updatesalarygenerated', data).then((r) => r.data),
   deleteGeneratedSalary: (data: unknown) => api.post('/deletesalarygenerated', data).then((r) => r.data),
+  // Staff attendance: a day's marks, save a day, the period register, monthly salary.
+  getStaffAttendance: (data: unknown) => api.post('/getstaffattendance', data).then((r) => r.data),
+  saveStaffAttendance: (data: unknown) => api.post('/savestaffattendance', data).then((r) => r.data),
+  getStaffAttendanceRegister: (data: unknown) => api.post('/getstaffattendanceregister', data).then((r) => r.data),
+  setStaffMonthlySalary: (data: unknown) => api.post('/setstaffmonthlysalary', data).then((r) => r.data),
   getOldBalance: (data: unknown) => api.post('/getoldBalance', data).then((r) => r.data),
   getAdvance: (data: unknown) => api.post('/getadvance', data).then((r) => r.data),
   sud: (data: unknown) => api.post('/sud', data).then((r) => r.data),

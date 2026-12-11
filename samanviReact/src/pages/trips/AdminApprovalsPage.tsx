@@ -194,8 +194,8 @@ export default function AdminApprovalsPage() {
     { label: 'Date', key: 'trip_date', render: (v) => formatDate(v) },
     {
       label: 'Status', key: 'trip_run_status', filterable: true,
-      filterOptions: [{ label: 'Running', value: 'Running' }, { label: 'Full Trip', value: 'Full Trip' }, { label: 'Halt', value: 'Halt' }],
-      render: (v) => <Badge variant={v === 'Halt' ? 'danger' : v === 'Full Trip' ? 'info' : 'success'}>{String(v ?? 'Running')}</Badge>,
+      filterOptions: [{ label: 'Running', value: 'Running' }, { label: 'Full Trip', value: 'Full Trip' }, { label: 'Road Service', value: 'Road Service' }, { label: 'Halt', value: 'Halt' }],
+      render: (v) => <Badge variant={v === 'Halt' ? 'danger' : v === 'Full Trip' ? 'info' : v === 'Road Service' ? 'purple' : 'success'}>{String(v ?? 'Running')}</Badge>,
     },
     { label: 'Bus No', key: 'bus_no', filterable: true, render: (v) => <span className="font-semibold">{String(v ?? '—')}</span> },
     { label: 'Service For', key: 'trip_for', filterable: true, render: dash },

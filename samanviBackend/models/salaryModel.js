@@ -33,6 +33,9 @@ sqldb.query(`CREATE TABLE IF NOT EXISTS salary_generated (
   trips INT NOT NULL DEFAULT 0,
   duties INT NOT NULL DEFAULT 0,
   halts INT NOT NULL DEFAULT 0,
+  present_days INT DEFAULT NULL,
+  absent_days INT DEFAULT NULL,
+  designation VARCHAR(100) DEFAULT NULL,
   rate DECIMAL(12,2) NOT NULL DEFAULT 0,
   duty_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
   arrears DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -56,6 +59,15 @@ sqldb.query(`CREATE TABLE IF NOT EXISTS salary_generated (
   KEY idx_sg_person (person_type, person_id),
   KEY idx_sg_cnumber (c_number)
 )`, function (err) { if (err) console.log('[DB] salary_generated migration:', err.message); });
+
+// Columns added after the table was first created (staff salaries from attendance).
+['present_days INT DEFAULT NULL', 'absent_days INT DEFAULT NULL', 'designation VARCHAR(100) DEFAULT NULL'].forEach(function (ddl) {
+  var col = ddl.split(' ')[0];
+  sqldb.query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'salary_generated' AND COLUMN_NAME = ?", [col], function (err, rows) {
+    if (err || (rows && rows.length)) return;
+    sqldb.query('ALTER TABLE salary_generated ADD COLUMN ' + ddl, function (aErr) { if (aErr && !/Duplicate column/i.test(aErr.message)) console.log('[DB] salary_generated.' + col + ':', aErr.message); });
+  });
+});
 
 // Times use the database clock (NOW / CURRENT_TIMESTAMP), the same clock that
 // stamps trip_edit_history.changed_at, so "edited after generation" compares like with like.
@@ -105,8 +117,12 @@ var amountsOf = function (live, arrears, advances) {
   var duties = live ? Number(live.totalduties) || 0 : 0;
   var halts = live ? Number(live.halts) || 0 : 0;
   var dutyAmount = live ? money(live.amount) : 0;
+  var staff = live && live.person_type === 'staff';
   return {
-    trips: duties + halts, duties: duties, halts: halts,
+    // A staff member has no trips; their duties are present days.
+    trips: staff ? 0 : duties + halts, duties: duties, halts: halts,
+    present_days: staff ? Number(live.present_days) || 0 : null,
+    absent_days: staff ? Number(live.absent_days) || 0 : null,
     rate: live ? money(live.rate) : 0, duty_amount: dutyAmount,
     final_amount: money(dutyAmount + money(arrears) - money(advances)),
   };
@@ -147,7 +163,8 @@ exports.listMdl = function (data, callback) {
         var names = [norm(r.name), norm(r.dl_name)].filter(Boolean);
         var kind = r.person_type === 'helper' ? 'helper' : 'driver';
         var edits = [];
-        (changes[r.period] || []).forEach(function (c) {
+        // Crew edits concern drivers and helpers only; staff change through attendance.
+        (r.person_type === 'staff' ? [] : changes[r.period] || []).forEach(function (c) {
           if (!moment(c.changed_at).isAfter(since)) return;
           (c.changes || []).forEach(function (p) {
             var pk = p.role === 'Helper' ? 'helper' : 'driver';
@@ -159,6 +176,8 @@ exports.listMdl = function (data, callback) {
         });
         var countsChanged = liveDuties !== Number(r.duties) || liveHalts !== Number(r.halts) || liveAmount !== money(r.duty_amount);
         return Object.assign({}, r, {
+          live_present: lv && lv.person_type === 'staff' ? Number(lv.present_days) || 0 : null,
+          live_absent: lv && lv.person_type === 'staff' ? Number(lv.absent_days) || 0 : null,
           live_duties: liveDuties, live_halts: liveHalts, live_amount: liveAmount,
           counts_changed: countsChanged, edits_after: edits,
           needs_attention: countsChanged || edits.length > 0,
@@ -215,11 +234,11 @@ exports.generateMdl = function (auth, data, callback) {
                   var lv = map[r.person_type + '|' + r.person_id];
                   var a = amountsOf(lv, r.arrears, r.advances);
                   return [numbers[idx], period, dates.fromdate, dates.todate, lv.person_type, Number(lv.person_id), lv.name, lv.dl_name, lv.id_number,
-                    isVanName(lv.name, lv.dl_name) ? 1 : 0, a.trips, a.duties, a.halts, a.rate, a.duty_amount, money(r.arrears), money(r.advances), a.final_amount,
-                    String(r.remarks || '').slice(0, 2000), 'Generated', user.id, user.name];
+                    lv.person_type === 'driver' && isVanName(lv.name, lv.dl_name) ? 1 : 0, a.trips, a.duties, a.halts, a.rate, a.duty_amount, money(r.arrears), money(r.advances), a.final_amount,
+                    String(r.remarks || '').slice(0, 2000), 'Generated', user.id, user.name, a.present_days, a.absent_days, lv.designation || null];
                 });
                 conn.query(`INSERT INTO salary_generated (c_number, period, fromdate, todate, person_type, person_id, name, dl_name, id_number,
-                    is_van, trips, duties, halts, rate, duty_amount, arrears, advances, final_amount, remarks, status, generated_by_id, generated_by_name) VALUES ?`,
+                    is_van, trips, duties, halts, rate, duty_amount, arrears, advances, final_amount, remarks, status, generated_by_id, generated_by_name, present_days, absent_days, designation) VALUES ?`,
                   [values], function (iErr) {
                     if (iErr) return conn.rollback(function () { conn.release(); callback(iErr); });
                     conn.commit(function (cmErr) {
@@ -260,14 +279,14 @@ exports.updateMdl = function (auth, data, callback) {
       if (arrears < 0 || advances < 0) return callback(null, { status: 400, message: 'Arrears and advances cannot be negative' });
       var remarks = data.remarks === undefined ? row.remarks : String(data.remarks || '').slice(0, 2000);
       var save = function (counts) {
-        var a = counts || { trips: row.trips, duties: row.duties, halts: row.halts, rate: row.rate, duty_amount: money(row.duty_amount) };
+        var a = counts || { trips: row.trips, duties: row.duties, halts: row.halts, rate: row.rate, duty_amount: money(row.duty_amount), present_days: row.present_days, absent_days: row.absent_days };
         var finalAmount = money(money(a.duty_amount) + money(arrears) - money(advances));
-        var sql = 'UPDATE salary_generated SET trips = ?, duties = ?, halts = ?, rate = ?, duty_amount = ?, arrears = ?, advances = ?, final_amount = ?, remarks = ?, updated_by_name = ?, updated_at = NOW(), edit_reason = COALESCE(?, edit_reason)' +
+        var sql = 'UPDATE salary_generated SET trips = ?, duties = ?, halts = ?, present_days = ?, absent_days = ?, rate = ?, duty_amount = ?, arrears = ?, advances = ?, final_amount = ?, remarks = ?, updated_by_name = ?, updated_at = NOW(), edit_reason = COALESCE(?, edit_reason)' +
           (counts ? ', refreshed_at = NOW()' : '') + ' WHERE id = ? AND d_in = 0';
-        var params = [a.trips, a.duties, a.halts, a.rate, a.duty_amount, arrears, advances, finalAmount, remarks, user.name, data.reason ? String(data.reason).slice(0, 2000) : null, id];
+        var params = [a.trips, a.duties, a.halts, a.present_days, a.absent_days, a.rate, a.duty_amount, arrears, advances, finalAmount, remarks, user.name, data.reason ? String(data.reason).slice(0, 2000) : null, id];
         sqldb.query(sql, params, function (sErr) {
           if (sErr) return callback(sErr);
-          callback(null, { status: 200, message: row.c_number + (counts ? ' refreshed with the latest trips' : ' updated') });
+          callback(null, { status: 200, message: row.c_number + (counts ? (row.person_type === 'staff' ? ' refreshed with the latest attendance' : ' refreshed with the latest trips') : ' updated') });
         });
       };
       if (!data.refresh) return save(null);
