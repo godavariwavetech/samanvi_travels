@@ -48,6 +48,10 @@ export default function AdminApprovalsPage() {
   const [bulkApproving, setBulkApproving] = useState(false)
   // To Authorize / Authorized open with no date selected, so every trip is listed until a range is picked.
   const [applied, setApplied] = useState(canAuthorize ? { from: '', to: '' } : { from: firstOfMonth, to: today })
+  // Once a date is picked (or cleared) it stays as you switch tabs; until then
+  // each tab opens with its own default range.
+  const [datesChosen, setDatesChosen] = useState(false)
+  const chooseDates = (r: { from: string; to: string }) => { setApplied(r); setDatesChosen(true) }
   const [colFilters, setColFilters] = useState<Record<string, string[]>>({})
   const qc = useQueryClient()
   const canReviseApproved = useCanReviseApproved()
@@ -126,6 +130,7 @@ export default function AdminApprovalsPage() {
 
   const changeTab = (next: TabKey) => {
     setTab(next); setSelectedTrips([]); setColFilters({})
+    if (datesChosen) return
     setApplied(next === 'To Authorize' || next === 'Authorized' ? { from: '', to: '' } : next === 'approved' ? { from: daysAgoISO(10), to: today } : { from: firstOfMonth, to: today })
   }
 
@@ -257,10 +262,10 @@ export default function AdminApprovalsPage() {
           <div>
             <Label>Date / Date range</Label>
             <DateRangePicker max={today} from={applied.from} to={applied.to}
-              onChange={(r) => setApplied({ from: r.fromdate, to: r.todate })} />
+              onChange={(r) => chooseDates({ from: r.fromdate, to: r.todate })} />
           </div>
           {(applied.from || applied.to) && (
-            <Button variant="outline" onClick={() => setApplied({ from: '', to: '' })}>Clear dates</Button>
+            <Button variant="outline" onClick={() => chooseDates({ from: '', to: '' })}>Clear dates</Button>
           )}
         </div>
       </GlassCard>
