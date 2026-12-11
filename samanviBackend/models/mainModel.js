@@ -7328,6 +7328,33 @@ exports.getsalaryreportMdl = function (data, callback) {
   });
 };
 
+// The trips behind one person's salary-sheet counts for a period: the same
+// approved-only, one-duty-per-trip rows the sheet adds up, with each trip's
+// details. Halt trips are listed too (counted as halts, not duties).
+exports.getsalarypersondutiesMdl = function (data, callback) {
+  var type = String(data.person_type || '');
+  if (type !== 'driver' && type !== 'helper') return callback(new Error('person_type must be driver or helper'));
+  if (!/^[0-9]+$/.test(String(data.person_id || ''))) return callback(new Error('person_id is required'));
+  var src = salaryDutyRows({ fromdate: data.fromdate, todate: data.todate, role: type });
+  if (!src) return callback(new Error('fromdate and todate are required'));
+  var QRY_TO_EXEC = `SELECT x.role, x.halt, t.id, t.c_number, t.trip_date, t.service_no, t.trip_for, t.bus_no,
+      t.vehicle_type, COALESCE(NULLIF(t.trip_run_status, ''), 'Running') AS trip_run_status, t.up_down,
+      t.driver1_name, t.driver2_name, t.helper_name, t.admin_status_by_name, t.status_date
+    FROM (${src.sql}) x
+    JOIN trip_created t ON t.id = x.trip_id
+    WHERE x.person_type = ? AND x.person_id = ?
+    ORDER BY t.trip_date, t.c_number`;
+  sqldb.query(QRY_TO_EXEC, src.params.concat([type, String(data.person_id)]), function (err, rows) {
+    if (err) return callback(err);
+    callback(null, (rows || []).map(function (r) {
+      return Object.assign({}, r, {
+        halt: Number(r.halt) === 1,
+        role: r.role === 'driver1' ? 'Driver 1' : r.role === 'driver2' ? 'Driver 2' : 'Helper',
+      });
+    }));
+  });
+};
+
 // Month-wise salary summary: one row per pay period in the range (keyed by the
 // month it ends in), same approved-only, trip-date rules as the salary sheet.
 exports.getsalarymonthlyMdl = function (data, callback) {

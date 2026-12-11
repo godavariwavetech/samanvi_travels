@@ -3,6 +3,7 @@ import api from '@/lib/api'
 export const payrollService = {
   getSalaryReport: (data: unknown) => api.post('/getsalaryreport', data).then((r) => r.data),
   // One row per pay period (keyed by the month it ends in) over a date range.
+  getSalaryPersonDuties: (data: unknown) => api.post('/getsalarypersonduties', data).then((r) => r.data),
   getSalaryMonthly: (data: unknown) => api.post('/getsalarymonthly', data).then((r) => r.data),
   // Driver / helper changes made to a period's approved trips (trip edit history).
   getSalaryChanges: (data: unknown) => api.post('/getsalarychanges', data).then((r) => r.data),

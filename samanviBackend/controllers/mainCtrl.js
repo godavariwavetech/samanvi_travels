@@ -4806,6 +4806,12 @@ exports.getsalarymonthlyCtrl = function (req, res) {
     res.send({ status: 200, data: results });
   });
 };
+exports.getsalarypersondutiesCtrl = function (req, res) {
+  appmdl.getsalarypersondutiesMdl(req.body || {}, function (err, results) {
+    if (err) return res.send({ status: 400, message: err.message || 'Server Error' });
+    res.send({ status: 200, data: results });
+  });
+};
 exports.getsalaryreportCtrl = function (req, res) {
   var data = req.body;
   appmdl.getsalaryreportMdl(data, function (err, results) {

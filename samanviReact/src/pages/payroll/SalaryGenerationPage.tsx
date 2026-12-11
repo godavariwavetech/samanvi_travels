@@ -10,15 +10,22 @@ import { payrollService } from '@/services/payroll.service'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
 import { periodEnding, recentPeriods } from '@/lib/payPeriod'
+import { PersonDutiesModal, type DutiesTarget } from './PersonDutiesModal'
 
 const rupees = (v: unknown) => `₹${Number(v ?? 0).toLocaleString('en-IN')}`
 
 // "VD" in a driver's name marks a van driver (e.g. "VD Karre Babu").
 const roleLabel = (r: any) => r.person_type === 'helper' ? 'Helper' : r.is_van ? 'Van Driver' : 'Bus Driver'
 const roleBadge = (label: string) => <Badge variant={label === 'Helper' ? 'purple' : label === 'Van Driver' ? 'teal' : 'info'}>{label}</Badge>
+// Clicking a name opens that person's duties for the period (set by the page).
+const dutiesOpener: { current: ((r: any) => void) | null } = { current: null }
 const employeeCell = (name: unknown, r: any, extra?: ReactNode) => (
   <span className="font-bold text-slate-800">
-    {String(name ?? '—')}
+    <button type="button" title="Show this person's duties for the period"
+      onClick={(e) => { e.stopPropagation(); dutiesOpener.current?.(r) }}
+      className="font-bold text-blue-700 underline decoration-dotted underline-offset-2 hover:text-blue-900 text-left">
+      {String(name ?? '—')}
+    </button>
     {r.is_van ? <span className="ml-2"><Badge variant="teal">VD · Van</Badge></span> : null}
     {extra}
   </span>
@@ -210,6 +217,15 @@ export default function SalaryGenerationPage() {
   const periods = useMemo(recentPeriods, [])
   const [filter, setFilter] = useState({ period: periods[0].key, role: '' })
   const [applied, setApplied] = useState<{ fromdate: string; todate: string; role: string; label: string; key: string } | null>(null)
+  const [dutiesFor, setDutiesFor] = useState<DutiesTarget | null>(null)
+  // Sheet rows use the period on screen; a generated salary carries its own.
+  dutiesOpener.current = (r: any) => {
+    const from = String(r.fromdate || applied?.fromdate || '').slice(0, 10)
+    const to = String(r.todate || applied?.todate || '').slice(0, 10)
+    if (!from || !to || !r.person_id) return
+    setDutiesFor({ person_type: r.person_type, person_id: r.person_id, name: String(r.name ?? ''), role_label: r.role_label,
+      fromdate: from, todate: to, period_label: r.period_label || applied?.label })
+  }
   const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({})
   const [monthFilters, setMonthFilters] = useState<Record<string, string[]>>({})
   const [generatedFilters, setGeneratedFilters] = useState<Record<string, string[]>>({})
@@ -685,6 +701,8 @@ export default function SalaryGenerationPage() {
       />
 
       </>)}
+
+      {dutiesFor && <PersonDutiesModal target={dutiesFor} onClose={() => setDutiesFor(null)} />}
 
       {editing && (
         <FormModal size="lg">

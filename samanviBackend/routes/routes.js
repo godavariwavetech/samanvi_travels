@@ -381,6 +381,7 @@ router.post("/gettrialbalancereports",verifyToken,routcontroller.gettrialbalance
 
 router.post("/getsalaryreport",verifyToken,routcontroller.getsalaryreportCtrl);
 router.post("/getsalarymonthly",verifyToken,routcontroller.getsalarymonthlyCtrl);
+router.post("/getsalarypersonduties",verifyToken,routcontroller.getsalarypersondutiesCtrl);
 router.post("/getsalarychanges",verifyToken,routcontroller.getsalarychangesCtrl);
 router.post("/getstaffattendance",verifyToken,require('../controllers/attendanceCtrl').dayCtrl);
 router.post("/savestaffattendance",verifyToken,require('../controllers/attendanceCtrl').saveDayCtrl);
