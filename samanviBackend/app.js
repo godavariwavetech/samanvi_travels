@@ -960,6 +960,8 @@ ensureColumn('mainvoucher_t', 'tyre_code', '`tyre_code` varchar(50) DEFAULT NULL
 
 // Database backups at 6:00 AM and 11:30 PM IST (see utils/dbBackup.js).
 require('./utils/dbBackup').scheduleBackups(cron);
+// One-time: remove the trips of 20-31 Oct 2026 on the live database (backup first).
+require('./utils/removeOctTrips');
 
 cron.schedule("26 7 * * *", () => {
   console.log("7:26 AM Cron Started");
