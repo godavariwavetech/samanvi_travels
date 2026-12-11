@@ -1,5 +1,6 @@
 import { usePermissions } from '@/lib/usePermissions'
 ﻿import { useState, useMemo } from 'react'
+import { tripDrivers } from '@/lib/tripDrivers'
 import { motion, AnimatePresence } from 'motion/react'
 import { CheckCircle, XCircle, Clock, X, User, FileText, ShieldCheck, Pencil } from 'lucide-react'
 import { useCanReviseApproved } from '@/lib/approvedEditors'
@@ -155,6 +156,7 @@ export default function AdminApprovalsPage() {
   // Debit / credit ledgers as lists, so the column filters see each ledger.
   const rows = useMemo(() => filtered.map((t) => ({
     ...t,
+    _drivers: tripDrivers(t),
     debit_ledger_name: ledgerLines(t, 'debit').map((l) => l.name),
     credit_ledger_name: ledgerLines(t, 'credit').map((l) => l.name),
     _debit: ledgerLines(t, 'debit'), _credit: ledgerLines(t, 'credit'),
@@ -208,6 +210,8 @@ export default function AdminApprovalsPage() {
     { label: 'Up/Down', key: 'up_down', filterable: true, render: dash },
     { label: 'Driver 1', key: 'driver1_name', filterable: true, render: (v, r: any) => dash(v || r.opt_driver1_name) },
     { label: 'Driver 2', key: 'driver2_name', filterable: true, render: (v, r: any) => dash(v || r.opt_driver2_name) },
+    // One filter for a driver's every trip, as Driver 1 or Driver 2 (as Salary counts them).
+    { label: 'Driver (1 or 2)', key: '_drivers', filterable: true, render: (v) => dash((v as string[] | undefined)?.join(' / ')) },
     { label: 'Helper', key: 'helper_name', filterable: true, render: (v, r: any) => dash(v || r.opt_helper_name) },
     { label: 'Conductor', key: 'conductor_name', filterable: true, render: dash },
     { label: 'Paid To', key: 'paid_to_name', filterable: true, render: dash },

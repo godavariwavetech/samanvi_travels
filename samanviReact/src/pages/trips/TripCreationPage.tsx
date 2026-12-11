@@ -14,6 +14,7 @@ import { accountingService } from '@/services/accounting.service'
 import { balStr, balCls, signedBalance } from '@/lib/ledgerFormat'
 import { useCanReviseApproved } from '@/lib/approvedEditors'
 import { VanTripCounts } from './VanTripCounts'
+import { tripDrivers } from '@/lib/tripDrivers'
 
 const today = todayISO()
 
@@ -181,6 +182,8 @@ const makeColumns = (hireBusNos: Set<string>, kind: 'Bus' | 'Van'): Column[] => 
   { label: 'Up/Down', key: 'up_down', filterable: true, render: dashOr },
   { label: 'Driver 1', key: 'driver1_name', filterable: true, render: (v) => <span className="font-medium">{String(v ?? '—')}</span> },
   { label: 'Driver 2', key: 'driver2_name', filterable: true, render: (v) => <span className="text-slate-500 text-sm">{String(v ?? '—')}</span> },
+  // One filter for a driver's every trip, as Driver 1 or Driver 2 (as Salary counts them).
+  { label: 'Driver (1 or 2)', key: '_drivers', filterable: true, render: (v) => <span className="text-slate-500 text-xs">{(v as string[] | undefined)?.join(' / ') || '—'}</span> },
   { label: 'Helper', key: 'helper_name', filterable: true, render: (v) => <span className="text-slate-500 text-sm">{String(v ?? '—')}</span> },
   { label: 'Conductor', key: 'conductor_name', filterable: true, render: (v) => <span className="text-slate-500 text-sm">{String(v ?? '—')}</span> },
   { label: 'Paid To', key: 'paid_to_name', filterable: true, render: (v) => <span className="text-sm">{String(v ?? '—')}</span> },
@@ -427,6 +430,9 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
     return (!recordsDateRange.from || date >= recordsDateRange.from)
       && (!recordsDateRange.to || date <= recordsDateRange.to)
   })
+  // With both drivers as a list, for the "Driver (1 or 2)" filter.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const shownTripRows = useMemo(() => shownTrips.map((t) => ({ ...t, _drivers: tripDrivers(t) })), [allTrips, vehicleType, recordsDateRange.from, recordsDateRange.to])
   const busRoutes = allRoutes
     .filter((r) => r.vehicle_type !== 'van')
     .filter((r) => !serviceForFilter || normSf(r.serviceFor) === normSf(serviceForFilter))
@@ -1379,7 +1385,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
       <DataTable
         title={`${vehicleType} Trip Records (${shownTrips.length})`}
         columns={columns}
-        data={shownTrips}
+        data={shownTripRows}
         loading={isLoading}
         onAction={(action, row) => { if (action === 'edit' && !tripLocked(row)) openEdit(row) }}
         actions={['edit']}
