@@ -115,12 +115,12 @@ export function VanTripCounts({ trips }: { trips: any[] }) {
   return (
     <GlassCard className="p-5" colorBar="bg-gradient-to-r from-teal-400 to-cyan-500">
       <div className="flex items-end justify-between gap-4 flex-wrap mb-4">
-        <div>
+        <div className="min-w-0 flex-1 basis-[22rem]">
           <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
             {view === 'By Van' ? <Truck className="w-4 h-4 text-teal-600" /> : <User className="w-4 h-4 text-teal-600" />}
             Van Trip Count {view === 'By Van' ? 'per Van' : 'per Driver'}
           </h3>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-500 mt-1 break-words">
             Every saved van trip from {formatDate(range.from)} to {formatDate(range.to)} ({inRange.length} trips). Click a {view === 'By Van' ? 'van' : 'driver'} to see the trips.
             {' '}Salary Generation counts approved trips only.
           </p>
@@ -131,7 +131,10 @@ export function VanTripCounts({ trips }: { trips: any[] }) {
             <DateRangePicker max={todayISO()} from={range.from} to={range.to}
               onChange={(r) => setRange({ from: r.fromdate, to: r.todate || r.fromdate })} />
           </div>
-          <TopNavTabs tabs={VIEWS} activeTab={view} onChange={(v) => setView(v as View)} />
+          <div>
+            <Label>View</Label>
+            <TopNavTabs tabs={VIEWS} activeTab={view} onChange={(v) => setView(v as View)} className="mb-0 p-[3px]" />
+          </div>
         </div>
       </div>
       <DataTable columns={columns} data={groups} footer={footer} paginated pageSize={25} />
