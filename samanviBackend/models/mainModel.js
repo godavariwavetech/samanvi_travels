@@ -7250,7 +7250,7 @@ function salaryDutyRows(data) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return null;
   var role = String(data.role || '').toLowerCase();
   var part = function (personType, roleName, col) {
-    return `SELECT '${personType}' AS person_type, t.${col} AS person_id, '${roleName}' AS role,
+    return `SELECT '${personType}' AS person_type, t.${col} AS person_id, '${roleName}' AS role, t.id AS trip_id,
         (COALESCE(t.trip_run_status, '') = 'Halt') AS halt,
         -- Pay period key: the month the period ends in (21st..20th).
         DATE_FORMAT(CASE WHEN DAY(t.trip_date) >= 21 THEN DATE_ADD(DATE(t.trip_date), INTERVAL 1 MONTH) ELSE DATE(t.trip_date) END, '%Y-%m') AS period
@@ -7268,7 +7268,12 @@ function salaryDutyRows(data) {
     parts.push(part('helper', 'helper', 'helper_id'));
     params.push(from, to);
   }
-  return { sql: parts.length ? parts.join(' UNION ALL ') : null, params: params };
+  // One duty per person per trip: a driver entered as both Driver 1 and
+  // Driver 2 on the same trip is counted once (as Driver 1).
+  var sql = parts.length ? `SELECT u.person_type, u.person_id, MIN(u.role) AS role, u.trip_id, MAX(u.halt) AS halt, MIN(u.period) AS period
+    FROM (${parts.join(' UNION ALL ')}) u
+    GROUP BY u.person_type, u.person_id, u.trip_id` : null;
+  return { sql: sql, params: params };
 }
 
 exports.getsalaryreportMdl = function (data, callback) {
