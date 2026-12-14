@@ -14,7 +14,7 @@ import { accountingService } from '@/services/accounting.service'
 import { balStr, balCls, signedBalance } from '@/lib/ledgerFormat'
 import { useCanReviseApproved } from '@/lib/approvedEditors'
 import { VanTripCounts } from './VanTripCounts'
-import { tripDrivers, vanTripCount } from '@/lib/tripDrivers'
+import { lineCodeWithStart, tripDrivers, tripLineCodes, vanTripCount } from '@/lib/tripDrivers'
 
 const today = todayISO()
 
@@ -108,7 +108,7 @@ const makeColumns = (hireBusNos: Set<string>, kind: 'Bus' | 'Van'): Column[] => 
     render: (v) => <span className={`font-semibold ${hireBusNos.has(String(v ?? '')) ? 'text-amber-700' : ''}`}>{String(v ?? '—')}</span>,
   },
   { label: 'Service For', key: 'trip_for', filterable: true, render: dashOr },
-  { label: 'Line Code', key: 'line_code', filterable: true, render: dashOr },
+  { label: 'Line Code', key: '_line', filterable: true, render: dashOr },
   { label: 'No. of Trips', key: '_trips', align: 'center', filterable: true, render: (v) => <span className="font-bold text-blue-700">{String(v ?? 0)}</span> },
   // Set on the van's service route (Masters > Service Routes).
   { label: 'Pick/Drop', key: 'pick_drop', filterable: true, render: (v) => String(v ?? '').trim() ? <span className="capitalize">{String(v)}</span> : dashOr(v) },
@@ -433,7 +433,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
   })
   // With both drivers as a list, for the "Driver (1 or 2)" filter.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const shownTripRows = useMemo(() => shownTrips.map((t) => ({ ...t, _drivers: tripDrivers(t), _trips: vanTripCount(t) })), [allTrips, vehicleType, recordsDateRange.from, recordsDateRange.to])
+  const shownTripRows = useMemo(() => shownTrips.map((t) => ({ ...t, _drivers: tripDrivers(t), _trips: vanTripCount(t), _line: tripLineCodes(t) })), [allTrips, vehicleType, recordsDateRange.from, recordsDateRange.to])
   const busRoutes = allRoutes
     .filter((r) => r.vehicle_type !== 'van')
     .filter((r) => !serviceForFilter || normSf(r.serviceFor) === normSf(serviceForFilter))
@@ -1033,7 +1033,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                         <tr className="sticky top-0 z-10 text-left text-xs font-bold text-white uppercase tracking-wider bg-blue-600">
                           <th className="py-2.5 px-3 w-12">Sl.No</th>
                           <th className="py-2.5 px-3 w-40">Svc No</th>
-                          <th className="py-2.5 px-3 w-44">Line Code</th>
+                          <th className="py-2.5 px-3 w-72">Line Code (Start)</th>
                           <th className="py-2.5 px-3 w-24 text-center" title="Trips this row's driver does that day: one per service">No. of Trips</th>
                           <th className="py-2.5 px-3 w-28">Pick/Drop</th>
                           <th className="py-2.5 px-3 w-40">From</th>
@@ -1063,7 +1063,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                               <tr key={r.id} className="border-b border-slate-100 bg-emerald-50/40">
                                 <td className="py-2 px-3 text-slate-500">{i + 1}</td>
                                 <td className="py-2 px-3 font-semibold text-slate-700">{r.serviceNo}{roadServiceChip(r.id)}</td>
-                                <td className="py-2 px-3 text-slate-600 text-xs">{existing.line_code || r.line_code || '—'}</td>
+                                <td className="py-2 px-3 text-slate-600 text-xs">{lineCodeWithStart(String(existing.line_code ?? '').split(',').some((c: string) => c.trim() === r.line_code) ? r.line_code : existing.line_code || r.line_code, r.start_boarding_point || r.fromCity) || '—'}</td>
                                 <td className="py-2 px-3 text-center font-bold text-blue-700">{vanTripCount(existing)}</td>
                                 <td className="py-2 px-3 text-slate-600 text-xs capitalize">{pickDrop}</td>
                                 <td className="py-2 px-3 text-slate-600 text-xs">{from}</td>
@@ -1117,8 +1117,10 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                                 <div className="text-xs text-slate-400">{r.serviceFor}</div>
                               </td>
                               <td className="py-2 px-3">
+                                <div className="flex items-center gap-2"><div className="w-44 shrink-0">
                                 <MasterListPicker panelId={`van-line-code-panel-${r.id}`} queryKey="line-codes" queryFn={() => mastersService.getLineCodes()}
                                   valueKey="line_code" value={row.line_code || r.line_code || ''} onChange={(v) => updateVanRow(r.id, { line_code: v })} placeholder="Select" />
+                                </div>{(r.start_boarding_point || r.fromCity) && <span className="text-xs text-slate-500 whitespace-nowrap" title={r.start_boarding_point || r.fromCity}>{lineCodeWithStart('', r.start_boarding_point || r.fromCity)}</span>}</div>
                               </td>
                               <td className="py-2 px-3 text-center font-bold text-blue-700 leading-[2.75rem]">{halted ? 0 : isRoadService(row.status) ? 1 : vanTripsByKey[vanDriverKey(row)] ?? 1}</td>
                               {/* Pick/Drop and From are the service number's own trip

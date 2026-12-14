@@ -3219,6 +3219,7 @@ exports.getexpensesMdl = function (data, callback) {
   vc.ledger_id AS hire_credit_ledger_id, vc.expensives AS hire_credit_ledger_name,
   -- Off the service route the trip ran: Up/Down for a bus, Pick/Drop for a van.
   COALESCE(NULLIF(t.up_down, ''), dn.up_down) AS up_down, dn.trip_type AS pick_drop,
+  ${VAN_STOPS_SQL}
   -- The route's rates, so an unfiled trip can show what it is expected to pay.
   dn.driverOneBeta AS rt_driver1_beta, dn.driverTwoBeta AS rt_driver2_beta, dn.helperBeta AS rt_helper_beta, dn.conductorBeta AS rt_conductor_beta, dn.parkingAmount AS rt_parking,
   -- Approval of the trip's voucher (Voucher Approvals), which locks the expense
@@ -3722,6 +3723,7 @@ exports.getexpensesfiltere = function (data, callback) {
   vc.ledger_id AS hire_credit_ledger_id, vc.expensives AS hire_credit_ledger_name,
   -- Off the service route the trip ran: Up/Down for a bus, Pick/Drop for a van.
   COALESCE(NULLIF(t.up_down, ''), dn.up_down) AS up_down, dn.trip_type AS pick_drop,
+  ${VAN_STOPS_SQL}
   -- The route's rates, so an unfiled trip can show what it is expected to pay.
   dn.driverOneBeta AS rt_driver1_beta, dn.driverTwoBeta AS rt_driver2_beta, dn.helperBeta AS rt_helper_beta, dn.conductorBeta AS rt_conductor_beta, dn.parkingAmount AS rt_parking,
   -- Approval of the trip's voucher (Voucher Approvals), which locks the expense
@@ -6150,6 +6152,10 @@ exports.gettripceated = function (callback) {
   else return dbutil.execQuery(sqldb, QRY_TO_EXEC, cntxtDtls);
 };
 
+// A van trip's services as "line code|starting point", '~' between them. Several
+// services share a line code, so the lists show the start beside it.
+var VAN_STOPS_SQL = `CASE WHEN t.vehicle_type = 'van' THEN (SELECT GROUP_CONCAT(CONCAT(COALESCE(vs.line_code, ''), '|', COALESCE(NULLIF(TRIM(vs.start_boarding_point), ''), vs.fromCity, '')) ORDER BY vs.id SEPARATOR '~')
+    FROM driverone vs WHERE vs.id = t.service_no_id OR vs.id IN (SELECT ms.service_no_id FROM trip_merged_services ms WHERE ms.trip_id = t.id)) END AS van_stops,`;
 exports.gettripceated1Mdl = function (callback) {
   var cntxtDtls = "in gettripceated1Mdl";
   // var QRY_TO_EXEC = `select * from trip_created where  d_in='0' order by cts`;
@@ -6195,6 +6201,7 @@ exports.gettripceated1Mdl = function (callback) {
   ) AS credit_lines_amounts,
   -- Off the service route the trip ran: Up/Down for a bus, Pick/Drop for a van.
   COALESCE(NULLIF(t.up_down, ''), dn.up_down) AS up_down, dn.trip_type AS pick_drop,
+  ${VAN_STOPS_SQL}
   -- Approval of the trip's voucher (Voucher Approvals), which locks the expense
   -- the same way the trip's own approval does.
   (SELECT mv.status FROM mainvoucher_t mv WHERE mv.c_number = t.voucher_number AND mv.d_in = 0 ORDER BY mv.id DESC LIMIT 1) AS voucher_status${tripAuthSelect()}

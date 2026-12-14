@@ -12,6 +12,8 @@ export const payrollService = {
   // Staff and van drivers for a calendar month: attendance, trips per day, amount.
   getMonthlySalarySheet: (data: unknown) => api.post('/getmonthlysalarysheet', data).then((r) => r.data),
   generateSalary: (data: unknown) => api.post('/generatesalary', data).then((r) => r.data),
+  // Salary Payments > Generate: serial number + Payment voucher for each ticked salary.
+  postSalaries: (data: unknown) => api.post('/postsalaries', data).then((r) => r.data),
   updateGeneratedSalary: (data: unknown) => api.post('/updatesalarygenerated', data).then((r) => r.data),
   deleteGeneratedSalary: (data: unknown) => api.post('/deletesalarygenerated', data).then((r) => r.data),
   // Staff attendance: a day's marks, save a day, the period register, monthly salary.

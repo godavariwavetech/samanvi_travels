@@ -9,6 +9,7 @@ import { GlassCard, Button, Input, Label, DataTable, Badge, PageHeader, Searchab
 import ChangeNote from '@/components/shared/ChangeNote'
 import type { Column } from '@/components/shared'
 import { tripsService } from '@/services/trips.service'
+import { tripLineCodes } from '@/lib/tripDrivers'
 import { isVanVehicleType, formatDate, ledgerOption, todayISO, formatAmount } from '@/lib/utils'
 import { accountingService } from '@/services/accounting.service'
 import { mastersService } from '@/services/masters.service'
@@ -1893,7 +1894,7 @@ export default function TripExpensesPage() {
       render: (v) => <span className={`font-semibold ${isHireVehicle(String(v ?? '')) ? 'text-amber-700' : ''}`}>{String(v ?? '—')}</span>,
     },
     { label: 'Service For', key: 'trip_for', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
-    { label: 'Line Code', key: 'line_code', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
+    { label: 'Line Code', key: '_line', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
     // Pick/Drop is set on the van's service route (Masters > Service Routes).
     { label: 'Pick/Drop', key: 'pick_drop', filterable: true, render: (v) => v ? <span className="capitalize">{String(v)}</span> : <span className="text-slate-300">—</span> },
     {
@@ -1972,7 +1973,7 @@ export default function TripExpensesPage() {
       <DataTable
         title={`${filedTab === 'All' ? 'Trip Expenses' : filedTab === 'Filed' ? 'Expenses Filed' : 'Awaiting an Expense'} (${filteredTrips.length})`}
         columns={vehicleTab === 'Van' ? vanColumns : columns}
-        data={filteredTrips}
+        data={vehicleTab === 'Van' ? filteredTrips.map((t: any) => ({ ...t, _line: tripLineCodes(t) })) : filteredTrips}
         loading={isLoading}
         onAction={handleAction}
         actions={['view', 'edit', 'authorize', 'approve', 'delete']}
@@ -2190,7 +2191,7 @@ export default function TripExpensesPage() {
                     </div>
                     )}
                     {isVanTrip && (<>
-                      <div><Label>Line Code</Label><Input value={String(modal.row?.line_code ?? '')} readOnly disabled /></div>
+                      <div><Label>Line Code</Label><Input value={tripLineCodes(modal.row)} readOnly disabled /></div>
                       <div><Label>Status</Label><Input value={String(modal.row?.trip_run_status || 'Running')} readOnly disabled /></div>
                       {/* Only a hired van has a hirer, and only a hired van or an
                           opting driver carries an amount; an own van shows neither. */}
@@ -2562,7 +2563,7 @@ export default function TripExpensesPage() {
                   <div><p className="text-[10px] font-bold uppercase text-slate-400">Paid To</p><p className="text-sm font-medium">{viewModal.row?.paid_to_name || '—'}</p></div>
                   </>)}
                   {viewIsVan && (<>
-                    <div><p className="text-[10px] font-bold uppercase text-slate-400">Line Code</p><p className="text-sm font-medium">{viewModal.row?.line_code || '—'}</p></div>
+                    <div><p className="text-[10px] font-bold uppercase text-slate-400">Line Code</p><p className="text-sm font-medium">{tripLineCodes(viewModal.row) || '—'}</p></div>
                     <div><p className="text-[10px] font-bold uppercase text-slate-400">Status</p><p className="text-sm font-medium">{viewModal.row?.trip_run_status || 'Running'}</p></div>
                     {viewHired && <div><p className="text-[10px] font-bold uppercase text-slate-400">Hirer</p><p className="text-sm font-medium">{viewModal.row?.hirer_name || '—'}</p>{viewModal.row?.phone_number && <p className="text-[11px] text-slate-400">{viewModal.row.phone_number}</p>}</div>}
                     {num(viewModal.row?.booking_amount) > 0 && <div><p className="text-[10px] font-bold uppercase text-slate-400">{vanAmountLabel(viewModal.row)}</p><p className="text-sm font-medium">₹{num(viewModal.row?.booking_amount).toLocaleString('en-IN')}</p></div>}

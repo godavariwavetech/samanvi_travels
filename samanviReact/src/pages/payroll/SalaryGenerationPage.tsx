@@ -10,6 +10,7 @@ import { payrollService } from '@/services/payroll.service'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
 import { periodEnding, recentPeriods } from '@/lib/payPeriod'
+import { SalaryPostBar, canPost } from './SalaryPostBar'
 import { PersonDutiesModal, type DutiesTarget } from './PersonDutiesModal'
 
 const rupees = (v: unknown) => `₹${Number(v ?? 0).toLocaleString('en-IN')}`
@@ -52,7 +53,7 @@ function sheetColumns(inputs: Record<string, SalaryInputs>, setInput: (key: stri
       label: 'Employee', key: 'name', filterable: true,
       render: (v, r: any) => employeeCell(v, r, <>
         {r._changed > 0 && <span title="Crew changed on some of this person's trips - see Crew Changes below" className="ml-2"><Badge variant="warning">Changed</Badge></span>}
-        {generatedRef[personKey(r)] && <span title={generatedRef[personKey(r)].includes('Changed') ? 'Trips changed after this salary was generated - see the Changed After Generation tab' : 'Already generated for this period'} className="ml-2"><Badge variant={generatedRef[personKey(r)].includes('Changed') ? 'danger' : 'success'}>{`Generated ${generatedRef[personKey(r)]}`}</Badge></span>}
+        {generatedRef[personKey(r)] && <span title={generatedRef[personKey(r)].includes('Changed') ? 'Trips changed after this salary was made - see the Changed After Generation tab' : 'Already in Salary Payments for this period'} className="ml-2"><Badge variant={generatedRef[personKey(r)].includes('Changed') ? 'danger' : 'success'}>{generatedRef[personKey(r)]}</Badge></span>}
       </>),
     },
     { label: 'Role', key: 'role_label', filterable: true, render: (v) => roleBadge(String(v)) },
@@ -77,7 +78,7 @@ function sheetColumns(inputs: Record<string, SalaryInputs>, setInput: (key: stri
   ]
 }
 
-const statusBadge = (v: unknown) => <Badge variant={v === 'Paid' ? 'success' : 'info'}>{String(v || 'Generated')}</Badge>
+const statusBadge = (v: unknown) => <Badge variant={v === 'Paid' ? 'success' : v === 'Pending' ? 'warning' : 'info'}>{String(v || 'Generated')}</Badge>
 
 const sumOf = (rows: any[], key: string) => rows.reduce((s, r) => s + (Number(r[key]) || 0), 0)
 
@@ -152,7 +153,7 @@ const monthFooter = (rows: any[]) => ({
 
 const generatedCols: Column[] = [
   { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
-  { label: 'Salary Ref', key: 'c_number', filterable: true, ownRefRender: true, render: (v) => <span className="font-mono font-bold text-blue-700">{String(v)}</span> },
+  { label: 'Salary Ref', key: 'c_number', filterable: true, ownRefRender: true, render: (v) => v ? <span className="font-mono font-bold text-blue-700">{String(v)}</span> : <span className="text-xs text-slate-400">Not generated</span> },
   { label: 'Pay Period', key: 'period_label', filterable: true },
   {
     label: 'Employee', key: 'name', filterable: true,
@@ -167,6 +168,10 @@ const generatedCols: Column[] = [
   { label: 'Arrears / Bonus (₹)', key: 'arrears', align: 'right', render: (v) => Number(v) ? <span className="text-emerald-700">+{rupees(v)}</span> : <span className="text-slate-300">—</span> },
   { label: 'Advances / Deductions (₹)', key: 'advances', align: 'right', render: (v) => Number(v) ? <span className="text-red-600">−{rupees(v)}</span> : <span className="text-slate-300">—</span> },
   { label: 'Final Amount (₹)', key: 'final_amount', align: 'right', render: (v) => <span className="font-extrabold text-emerald-600">{rupees(v)}</span> },
+  { label: 'Debit Ledger', key: 'debit_ledger_name', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
+  { label: 'Credit Ledger', key: 'credit_ledger_name', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
+  { label: 'Payment Date', key: 'payment_date', filterable: true, render: (v) => v ? formatDate(String(v)) : <span className="text-slate-300">—</span> },
+  { label: 'Voucher', key: 'voucher_label', filterable: true, render: (v) => v ? <Badge variant={v === 'Approved' ? 'success' : v === 'Rejected' ? 'danger' : 'warning'}>{String(v)}</Badge> : <span className="text-slate-300">—</span> },
   { label: 'Remarks', key: 'remarks', render: (v) => v ? <span className="text-xs text-slate-600">{String(v)}</span> : <span className="text-slate-300">—</span> },
   { label: 'Status', key: 'status', filterable: true, render: (v, r: any) => <div>{statusBadge(v)}{r.paid_at && <div className="text-[10px] text-slate-400 mt-0.5">{r.paid_by_name} · {formatDateTime(r.paid_at)}</div>}</div> },
   { label: 'Generated', key: 'generated_by_name', filterable: true, render: (v, r: any) => <div className="text-xs"><div className="font-medium text-slate-700">{String(v ?? '—')}</div><div className="text-slate-400">{formatDateTime(r.generated_at)}</div></div> },
@@ -269,6 +274,7 @@ export default function SalaryGenerationPage() {
     is_van: !!Number(r.is_van),
     role_label: roleLabel({ ...r, is_van: !!Number(r.is_van) }),
     period_label: periodLabel(String(r.period)),
+    voucher_label: r.voucher_status === null || r.voucher_status === undefined ? '' : ['Pending approval', 'Approved', 'Rejected'][Number(r.voucher_status)] ?? '',
     change_status: r.needs_attention ? 'Changed' : 'No change',
   })), [genData])
   const attention = generated.filter((r) => r.needs_attention)
@@ -296,7 +302,7 @@ export default function SalaryGenerationPage() {
   // Employees already generated for the sheet's period: their S number.
   const generatedRef: Record<string, string> = useMemo(() => {
     const out: Record<string, string> = {}
-    if (applied) generated.filter((g) => g.period === applied.key).forEach((g) => { out[personKey(g)] = g.c_number + (g.needs_attention ? ' · Changed' : '') })
+    if (applied) generated.filter((g) => g.period === applied.key).forEach((g) => { out[personKey(g)] = (g.c_number ? `Generated ${g.c_number}` : 'In Salary Payments') + (g.needs_attention ? ' · Changed' : '') })
     return out
   }, [generated, applied])
 
@@ -344,6 +350,9 @@ export default function SalaryGenerationPage() {
     setTab('Salary Sheet')
   }
 
+  const [postPicked, setPostPicked] = useState<any[]>([])
+  // The ticked payments as they stand now (an edit after ticking included).
+  const postRows = shownGenerated.filter((r) => postPicked.some((p) => p.id === r.id))
   const refreshGenerated = () => qc.invalidateQueries({ queryKey: ['salary-generated'] })
 
   // Generate the ticked employees: one S-numbered salary each.
@@ -358,9 +367,7 @@ export default function SalaryGenerationPage() {
     }),
     onSuccess: (res) => {
       if (res?.status !== 200) { toast.error(res?.message || 'Failed to generate salaries'); return }
-      // One short line however many were generated: the count and the S range.
-      const nums: string[] = res.numbers ?? []
-      toast.success(nums.length > 1 ? `${res.message} (${nums[0]} – ${nums[nums.length - 1]})` : `${res.message}${nums[0] ? ` (${nums[0]})` : ''}`)
+      toast.success(`${res.message}. Pick the ledgers there and press Generate.`)
       setGenPeriod(applied?.key ?? '')
       setTab('Salary Payments')
       setInputs((prev) => { const next = { ...prev }; picked.forEach((r) => { delete next[personKey(r)] }); return next })
@@ -373,7 +380,7 @@ export default function SalaryGenerationPage() {
   const pickedToGenerate = picked.filter((r) => !generatedRef[personKey(r)])
   const runGenerate = () => {
     if (genLockRef.current || generating) return
-    if (!pickedToGenerate.length) { toast.error('Tick the employees to generate (already generated ones are skipped)'); return }
+    if (!pickedToGenerate.length) { toast.error('Tick the employees to move (those already in Salary Payments are skipped)'); return }
     const bad = pickedToGenerate.find((r) => Number(r.arrears) < 0 || Number(r.advances) < 0)
     if (bad) { toast.error(`Arrears and advances cannot be negative (${bad.name})`); return }
     genLockRef.current = true
@@ -451,7 +458,7 @@ export default function SalaryGenerationPage() {
               <ul className="mt-2 space-y-1">
                 {attention.slice(0, 5).map((r) => (
                   <li key={r.id} className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono font-bold">{r.c_number}</span>
+                    {r.c_number && <span className="font-mono font-bold">{r.c_number}</span>}
                     <span>{r.name}</span>
                     <span className="text-red-700">
                       {r.counts_changed && <>duties {r.duties} → {r.live_duties}, halts {r.halts} → {r.live_halts}, amount {rupees(r.duty_amount)} → {rupees(r.live_amount)}</>}
@@ -508,7 +515,7 @@ export default function SalaryGenerationPage() {
           {' '}A bus trip with only one driver counts for them as Driver 1 and Driver 2 (2 duties).
           {' '}Van drivers (VD) and staff are on <Link to="/payroll/monthly" className="text-blue-600 underline">Monthly Salaries</Link>.
           {' '}Halts are counted but not paid here. Final Amount = Duty Amount + Arrears / Bonus − Advances / Deductions.
-          {' '}Tick employees and press <strong>Generate Salary</strong> to save them with an S reference number.
+          {' '}Tick employees and press <strong>Move to Salary Payments</strong>; the serial number is given there, when you pick the ledgers and press Generate.
         </p>
       </GlassCard>
 
@@ -565,7 +572,7 @@ export default function SalaryGenerationPage() {
           onSelectionChange={setPicked}
           selectionActions={
             <Button size="sm" onClick={runGenerate} disabled={generating || genLock || pickedToGenerate.length === 0}>
-              <FileCheck2 className="w-4 h-4" /> {generating || genLock ? 'Generating…' : `Generate Salary (${pickedToGenerate.length})`}
+              <FileCheck2 className="w-4 h-4" /> {generating || genLock ? 'Moving…' : `Move to Salary Payments (${pickedToGenerate.length})`}
             </Button>
           }
           columnFilters={columnFilters}
@@ -580,7 +587,7 @@ export default function SalaryGenerationPage() {
       {!applied && (
         <GlassCard className="p-12 text-center">
           <Calculator className="w-12 h-12 text-slate-300 mx-auto mb-4" />
-          <p className="text-slate-500 font-medium">Pick a pay period and click <strong>Show Sheet</strong>, tick the employees and press <strong>Generate Salary</strong>.</p>
+          <p className="text-slate-500 font-medium">Pick a pay period and click <strong>Show Sheet</strong>, tick the employees and press <strong>Move to Salary Payments</strong>.</p>
         </GlassCard>
       )}
 
@@ -591,7 +598,7 @@ export default function SalaryGenerationPage() {
         const paid = shownGenerated.filter((r) => r.status === 'Paid')
         const cards = [
           { label: 'Salaries', value: shownGenerated.length, icon: FileCheck2, color: 'from-blue-500 to-indigo-500' },
-          { label: 'Pending (Generated)', value: shownGenerated.length - paid.length, icon: PauseCircle, color: 'from-amber-400 to-orange-500' },
+          { label: 'Not Paid', value: shownGenerated.length - paid.length, icon: PauseCircle, color: 'from-amber-400 to-orange-500' },
           { label: 'Paid', value: paid.length, icon: Users, color: 'from-emerald-400 to-teal-500' },
           { label: 'Total Final Amount', value: rupees(sumOf(shownGenerated, 'final_amount')), icon: Wallet, color: 'from-sky-400 to-blue-500' },
           { label: 'Paid Amount', value: rupees(sumOf(paid, 'final_amount')), icon: Wallet, color: 'from-emerald-500 to-green-600' },
@@ -612,14 +619,18 @@ export default function SalaryGenerationPage() {
           </div>
         )
       })()}
-      {/* Generated salaries: S reference numbers, editable until paid. */}
+      <SalaryPostBar picked={postRows} onDone={() => setPostPicked([])} />
+      {/* Ticked rows get their S serial number from the bar above; editable until paid. */}
       <DataTable
         title={`Salary Payments${genPeriod ? ` — ${periodLabel(genPeriod)}` : ' (all periods)'}`}
         columns={genColumns}
         data={shownGenerated}
         loading={genLoading}
         actions={['edit', 'approve', 'delete']}
-        rowActionAllowed={(_a, r: any) => r.status !== 'Paid'}
+        selectable
+        rowKey={(r: any) => `${r.id}|${r.status}|${r.voucher_label}`}
+        onSelectionChange={(sel) => setPostPicked(sel.filter(canPost))}
+        rowActionAllowed={(a, r: any) => r.status !== 'Paid' && (a !== 'approve' || !!r.c_number)}
         onAction={(action, row: any) => {
           if (action === 'edit') openEdit(row)
           else if (action === 'approve') { if (window.confirm(`Mark ${row.c_number} (${row.name}, ${rupees(row.final_amount)}) as paid? A paid salary cannot be changed.`)) updateSalary({ id: row.id, action: 'pay' }) }
@@ -708,7 +719,7 @@ export default function SalaryGenerationPage() {
         <FormModal size="lg">
           <GlassCard className="p-6">
             <div className="flex justify-between items-center mb-4">
-              <h2 className="text-lg font-bold text-slate-800">Edit Salary <span className="font-mono text-blue-700">{editing.c_number}</span></h2>
+              <h2 className="text-lg font-bold text-slate-800">Edit Salary <span className="font-mono text-blue-700">{editing.c_number || ''}</span></h2>
               <button onClick={() => setEditing(null)} className="text-slate-400 hover:text-red-500 p-1" title="Close"><X className="w-5 h-5" /></button>
             </div>
             <div className="mb-4 text-sm text-slate-600">

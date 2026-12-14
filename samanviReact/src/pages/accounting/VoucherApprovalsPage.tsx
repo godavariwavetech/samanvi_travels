@@ -221,7 +221,7 @@ const DEFAULT_VISIBLE_OPTIONAL = new Set<string>(['Description', 'Bus / Vehicle'
 // Where a voucher came from, as the badges beside its type show it: a payable,
 // or the module that posted it (Job card, Battery, Tyre, Trip, Fuel, Laundry);
 // anything else was keyed in by hand. One value per voucher so it can be filtered.
-const SOURCE_OPTIONS = ['Payable', 'Trip', 'Fuel', 'Job', 'Battery', 'Tyre', 'Laundry', 'Manual'].map((v) => ({ label: v, value: v }))
+const SOURCE_OPTIONS = ['Payable', 'Trip', 'Fuel', 'Job', 'Battery', 'Tyre', 'Laundry', 'Salary', 'Manual'].map((v) => ({ label: v, value: v }))
 const voucherSource = (row: any): string => {
   if (Number(row.is_payable) === 1) return 'Payable'
   const t = String(row.source_type ?? '').toLowerCase()
@@ -231,13 +231,14 @@ const voucherSource = (row: any): string => {
   if (t === 'trip' || row.trip_c_number) return 'Trip'
   if (t === 'fuel' || /^F\d/.test(String(row.c_number ?? ''))) return 'Fuel'
   if (t === 'laundry') return 'Laundry'
+  if (t === 'salary') return 'Salary'
   return 'Manual'
 }
 const SOURCE_STYLE: Record<string, string> = {
   Payable: 'bg-purple-100 text-purple-700 border-purple-200', Trip: 'bg-blue-100 text-blue-700 border-blue-200',
   Fuel: 'bg-amber-100 text-amber-700 border-amber-200', Job: 'bg-orange-100 text-orange-600 border-orange-200',
   Battery: 'bg-teal-100 text-teal-700 border-teal-200', Tyre: 'bg-indigo-100 text-indigo-700 border-indigo-200',
-  Laundry: 'bg-sky-100 text-sky-700 border-sky-200', Manual: 'bg-slate-100 text-slate-600 border-slate-200',
+  Laundry: 'bg-sky-100 text-sky-700 border-sky-200', Salary: 'bg-emerald-100 text-emerald-700 border-emerald-200', Manual: 'bg-slate-100 text-slate-600 border-slate-200',
 }
 
 const buildCols = (

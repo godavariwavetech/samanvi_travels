@@ -391,6 +391,7 @@ router.post("/setstaffmonthlysalary",verifyToken,require('../controllers/attenda
 router.post("/getsalarygenerated",verifyToken,require('../controllers/salaryCtrl').listCtrl);
 router.post("/getmonthlysalarysheet",verifyToken,require('../controllers/salaryCtrl').monthlySheetCtrl);
 router.post("/generatesalary",verifyToken,require('../controllers/salaryCtrl').generateCtrl);
+router.post("/postsalaries",verifyToken,require('../controllers/salaryCtrl').postCtrl);
 router.post("/updatesalarygenerated",verifyToken,require('../controllers/salaryCtrl').updateCtrl);
 router.post("/deletesalarygenerated",verifyToken,require('../controllers/salaryCtrl').deleteCtrl);
 router.post("/getoldBalance",verifyToken,routcontroller.getoldBalanceCtrl);
