@@ -9,7 +9,7 @@ import { payrollService } from '@/services/payroll.service'
 import { formatAmount, todayISO } from '@/lib/utils'
 
 // Inside the Salary Payments table, right above its headings (Salary Generation and Monthly Salaries):
-// tick salaries, fill the Debit (Salaries) and Credit (bank) panels - the same
+// tick salaries, fill the Debit (Salaries) and Credit (bank or any ledger) panels - the same
 // ones as Fuel and Laundry, several ledgers a side - and press Generate. Only
 // then is one Payment voucher made for everything ticked, and its S serial number
 // shows in the Voucher column of each of them; it waits in Voucher Approvals.
@@ -36,10 +36,9 @@ export function SalaryPostBar({ picked, onDone }: { picked: any[]; onDone: () =>
   const [date, setDate] = useState(todayISO())
   const { data, refetch, isFetching } = useQuery({ queryKey: ['ledger-names'], queryFn: () => accountingService.getLedgerName() })
   const ledgers: any[] = data?.data ?? []
-  // Banks first, then cash: the same groups the server accepts.
-  const isBank = (l: any) => /bank/i.test(String(l.subchildtwo ?? ''))
-  const creditLedgers = ledgers.filter((l) => /bank|cash/i.test(`${l.child ?? ''} ${l.subchildtwo ?? ''}`))
-    .sort((a, b) => Number(isBank(b)) - Number(isBank(a)))
+  // Every ledger can be credited; banks come first, then cash, then the rest.
+  const creditRank = (l: any) => /bank/i.test(String(l.subchildtwo ?? '')) ? 0 : /bank|cash/i.test(`${l.child ?? ''} ${l.subchildtwo ?? ''}`) ? 1 : 2
+  const creditLedgers = [...ledgers].sort((a, b) => creditRank(a) - creditRank(b))
   const salaries = ledgers.find((l) => /expense/i.test(String(l.staticname ?? '')) && /^salar(y|ies)( account| a\/c)?$/i.test(String(l.temple_name ?? '').trim()))
 
   const ready = picked.filter(canPost)
@@ -77,7 +76,7 @@ export function SalaryPostBar({ picked, onDone }: { picked: any[]; onDone: () =>
     if (lock.current || isPending) return
     if (!ready.length) { toast.error('Tick the salaries to generate'); return }
     if (!filledLedgerLines(debits).length) { toast.error('Pick the Debit ledger'); return }
-    if (!filledLedgerLines(credits).length) { toast.error('Pick the Credit ledger (bank)'); return }
+    if (!filledLedgerLines(credits).length) { toast.error('Pick the Credit ledger'); return }
     const zero = ready.find((r) => !(Number(r.final_amount) > 0))
     if (zero) { toast.error(`${zero.name} has nothing to pay. Untick or edit that salary.`); return }
     if (halfFilledLedgerLine(debits) || halfFilledLedgerLine(credits)) { toast.error('Every Debit / Credit row needs a ledger and an amount'); return }

@@ -321,7 +321,7 @@ exports.postMdl = function (auth, data, callback) {
   var date = String(data.payment_date || '');
   if (!ids.length) return callback(null, { status: 400, message: 'Tick at least one salary' });
   if (!debits.length) return callback(null, { status: 400, message: 'Pick the Debit ledger' });
-  if (!credits.length) return callback(null, { status: 400, message: 'Pick the Credit ledger (bank)' });
+  if (!credits.length) return callback(null, { status: 400, message: 'Pick the Credit ledger' });
   if (both.some(function (l) { return !l.ledger_id || !(l.left > 0); })) return callback(null, { status: 400, message: 'Every Debit / Credit row needs a ledger and an amount' });
   if (new Set(both.map(function (l) { return l.ledger_id; })).size !== both.length) return callback(null, { status: 400, message: 'The same ledger is picked twice' });
   if (!moment(date, 'YYYY-MM-DD', true).isValid()) return callback(null, { status: 400, message: 'Pick the payment date' });
@@ -338,7 +338,6 @@ exports.postMdl = function (auth, data, callback) {
         both.forEach(function (l) { l.ledger = find(l.ledger_id); });
         var typeId = res[1][0] ? res[1][0].id : null, rows = res[2].map(hideOldNumber);
         if (both.some(function (l) { return !l.ledger; })) return done(refuse('A picked ledger is no longer in the Ledger master'));
-        if (credits.some(function (l) { return !/bank|cash/i.test([l.ledger.child, l.ledger.subchildtwo].join(' ')); })) return done(refuse('The Credit ledgers must be bank or cash accounts'));
         if (rows.length !== ids.length) return done(refuse('Some ticked salaries were deleted. Reload and try again.', 409));
         var paid = rows.filter(function (r) { return r.status === 'Paid'; })[0];
         if (paid) return done(refuse(refOf(paid) + ' is already paid', 409));
