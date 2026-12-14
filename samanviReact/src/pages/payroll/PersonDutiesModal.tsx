@@ -6,8 +6,9 @@ import { payrollService } from '@/services/payroll.service'
 import { formatDate } from '@/lib/utils'
 
 // Salary Generation: click a person's name to see every trip behind their
-// counts for the period - the same approved trips, one duty per trip, that
-// the salary sheet adds up (Halt trips listed as halts).
+// counts for the period - the same approved trips the salary sheet adds up
+// (Halt trips listed as halts). A trip driven alone is 2 duties: they were both
+// Driver 1 and Driver 2.
 export interface DutiesTarget {
   person_type: string
   person_id: string | number
@@ -31,7 +32,7 @@ const columns: Column[] = [
   { label: 'As', key: 'role', filterable: true },
   { label: 'Counted As', key: 'counted_as', filterable: true, render: (v) => v === 'Halt'
     ? <span className="font-semibold text-amber-600">Halt</span>
-    : <span className="font-semibold text-emerald-700">Duty</span> },
+    : <span className="font-semibold text-emerald-700">{String(v)}</span> },
 ]
 
 export function PersonDutiesModal({ target, onClose }: { target: DutiesTarget; onClose: () => void }) {
@@ -42,7 +43,7 @@ export function PersonDutiesModal({ target, onClose }: { target: DutiesTarget; o
       fromdate: target.fromdate, todate: target.todate,
     }),
   })
-  const rows: any[] = (res?.data ?? []).map((r: any) => ({ ...r, counted_as: r.halt ? 'Halt' : 'Duty' }))
+  const rows: any[] = (res?.data ?? []).map((r: any) => ({ ...r, counted_as: r.halt ? 'Halt' : Number(r.duties) > 1 ? `${r.duties} Duties` : 'Duty' }))
   const duties = rows.filter((r) => !r.halt)
   const count = (f: (r: any) => boolean) => duties.filter(f).length
   const chip = (label: string, value: number, cls: string) => (
@@ -69,11 +70,11 @@ export function PersonDutiesModal({ target, onClose }: { target: DutiesTarget; o
           <div className="py-10 text-center text-red-600">{res?.message || 'Could not load the duties'}</div>
         ) : (<>
           <div className="flex flex-wrap gap-3 mb-4">
-            {chip('Duties', duties.length, 'border-emerald-200 bg-emerald-50 text-emerald-800')}
+            {chip('Duties', duties.reduce((s, r) => s + (Number(r.duties) || 0), 0), 'border-emerald-200 bg-emerald-50 text-emerald-800')}
             {chip('Halts', rows.length - duties.length, 'border-amber-200 bg-amber-50 text-amber-800')}
             {chip('Total Trips', rows.length, 'border-blue-200 bg-blue-50 text-blue-800')}
-            {target.person_type === 'driver' && chip('As Driver 1', count((r) => r.role === 'Driver 1'), 'border-slate-200 bg-slate-50 text-slate-700')}
-            {target.person_type === 'driver' && chip('As Driver 2', count((r) => r.role === 'Driver 2'), 'border-slate-200 bg-slate-50 text-slate-700')}
+            {target.person_type === 'driver' && chip('As Driver 1', count((r) => String(r.role).includes('Driver 1')), 'border-slate-200 bg-slate-50 text-slate-700')}
+            {target.person_type === 'driver' && chip('As Driver 2', count((r) => String(r.role).includes('Driver 2')), 'border-slate-200 bg-slate-50 text-slate-700')}
             {chip('Road Service', count((r) => r.trip_run_status === 'Road Service'), 'border-purple-200 bg-purple-50 text-purple-800')}
           </div>
           <DataTable columns={columns} data={rows} paginated pageSize={50} />

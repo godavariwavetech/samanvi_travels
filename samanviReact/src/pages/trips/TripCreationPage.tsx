@@ -14,7 +14,7 @@ import { accountingService } from '@/services/accounting.service'
 import { balStr, balCls, signedBalance } from '@/lib/ledgerFormat'
 import { useCanReviseApproved } from '@/lib/approvedEditors'
 import { VanTripCounts } from './VanTripCounts'
-import { tripDrivers } from '@/lib/tripDrivers'
+import { tripDrivers, vanTripCount } from '@/lib/tripDrivers'
 
 const today = todayISO()
 
@@ -109,6 +109,7 @@ const makeColumns = (hireBusNos: Set<string>, kind: 'Bus' | 'Van'): Column[] => 
   },
   { label: 'Service For', key: 'trip_for', filterable: true, render: dashOr },
   { label: 'Line Code', key: 'line_code', filterable: true, render: dashOr },
+  { label: 'No. of Trips', key: '_trips', align: 'center', filterable: true, render: (v) => <span className="font-bold text-blue-700">{String(v ?? 0)}</span> },
   // Set on the van's service route (Masters > Service Routes).
   { label: 'Pick/Drop', key: 'pick_drop', filterable: true, render: (v) => String(v ?? '').trim() ? <span className="capitalize">{String(v)}</span> : dashOr(v) },
   {
@@ -432,7 +433,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
   })
   // With both drivers as a list, for the "Driver (1 or 2)" filter.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const shownTripRows = useMemo(() => shownTrips.map((t) => ({ ...t, _drivers: tripDrivers(t) })), [allTrips, vehicleType, recordsDateRange.from, recordsDateRange.to])
+  const shownTripRows = useMemo(() => shownTrips.map((t) => ({ ...t, _drivers: tripDrivers(t), _trips: vanTripCount(t) })), [allTrips, vehicleType, recordsDateRange.from, recordsDateRange.to])
   const busRoutes = allRoutes
     .filter((r) => r.vehicle_type !== 'van')
     .filter((r) => !serviceForFilter || normSf(r.serviceFor) === normSf(serviceForFilter))
@@ -696,6 +697,25 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
     })
     return info
   }, [vanRoutes, vanRows, existingByRoute, hireBusNos])
+  // No. of Trips beside each open row: every service its driver has that day,
+  // already saved or picked on this sheet (they are saved as one trip). Road
+  // Service trips stay on their own and are not merged.
+  const vanTripsByKey = useMemo(() => {
+    const n: Record<string, number> = {}
+    new Set(Object.values(existingByRoute)).forEach((t: any) => {
+      if (String(t.vehicle_type ?? '') !== 'van') return
+      const k = vanDriverKey(t)
+      if (k) n[k] = (n[k] ?? 0) + vanTripCount(t)
+    })
+    vanRoutes.forEach((r) => {
+      const row = vanRows[r.id]
+      if (existingByRoute[String(r.id)] || !row || isRoadService(row.status)) return
+      const k = vanDriverKey(row)
+      if (k) n[k] = (n[k] ?? 0) + 1
+    })
+    return n
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vanRoutes, vanRows, existingByRoute, hireBusNos])
   const readyVanRows = vanRoutes
     .filter((r) => !existingByRoute[String(r.id)] && vanRowReady(vanRows[r.id]) && !vanMergeInfo[r.id]?.conflict)
     .map((r) => ({ route: r, row: vanRows[r.id] as VanRow }))
@@ -828,7 +848,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
     // Only the keys relevant to this row's vehicle type are sent — the backend
     // writes exactly what it receives, so omitting the others leaves them alone
     // rather than blanking them.
-    mutationFn: () => {
+    mutationFn: async () => {
       const isVan = editRow?.vehicle_type === 'van'
       // A van switched to Halt never left the yard, so its driver is dropped (as
       // on the creation grid). A halted bus still keeps its crew, so Driver 1
@@ -845,7 +865,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
         updatedby_name: localStorage.getItem('usr_nm') ?? '',
         updated_date: localDateTime(),
       }
-      return tripsService.updateTrip(isVan
+      const payload: Record<string, unknown> = isVan
         ? { ...common, hirer_name: editHirerActive ? editForm.hirer_name : '', phone_number: editHirerActive ? editForm.phone_number : '', line_code: editForm.line_code,
             opt_driver1_mobile: !dropDriver && isOptingName(editForm.driver1_name) ? editForm.opt_driver1_mobile : '',
             booking_amount: editAmountActive ? editForm.booking_amount : '' }
@@ -859,16 +879,20 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
             driver1_paid_direct: editForm.driver1_checked === '1' ? 1 : 0,
             driver2_paid_direct: editForm.driver2_checked === '1' ? 1 : 0,
             helper_paid_direct: editForm.helper_checked === '1' ? 1 : 0,
-            conductor_paid_direct: editForm.conductor_checked === '1' ? 1 : 0 })
+            conductor_paid_direct: editForm.conductor_checked === '1' ? 1 : 0 }
+      return { res: await tripsService.updateTrip(payload), payload }
     },
-    onSuccess: async (res: any) => {
+    onSuccess: ({ res, payload }: { res: any; payload: Record<string, unknown> }) => {
       if (res?.status === 200 || res?.status === undefined) {
         toast.success('Trip updated')
-        // Wait for the list to refetch before closing: in the embedded edit
-        // (Trip Approvals, voucher/record modals) this component unmounts on
-        // close, and an un-awaited refetch was aborted with it - the table then
-        // kept the old row until a full page reload.
-        await qc.invalidateQueries({ queryKey: ['trips'], refetchType: 'all' }).catch(() => {})
+        // The full trip list is several MB, and waiting for it to download
+        // again is what made every save slow. The saved values go straight into
+        // the list on screen and the form closes; the list then refreshes
+        // behind it (refetchType 'all' so it also runs after this component
+        // unmounts in the embedded edit).
+        qc.setQueryData(['trips'], (old: any) => Array.isArray(old?.data)
+          ? { ...old, data: old.data.map((t: any) => String(t.id) === String(payload.id) ? { ...t, ...payload } : t) } : old)
+        void qc.invalidateQueries({ queryKey: ['trips'], refetchType: 'all' }).catch(() => {})
         qc.invalidateQueries({ queryKey: ['trip-expenses'] })
         qc.invalidateQueries({ queryKey: ['trip-updated-logs'] })
         qc.invalidateQueries({ queryKey: ['trip-logs-count'] })
@@ -1010,6 +1034,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                           <th className="py-2.5 px-3 w-12">Sl.No</th>
                           <th className="py-2.5 px-3 w-40">Svc No</th>
                           <th className="py-2.5 px-3 w-44">Line Code</th>
+                          <th className="py-2.5 px-3 w-24 text-center" title="Trips this row's driver does that day: one per service">No. of Trips</th>
                           <th className="py-2.5 px-3 w-28">Pick/Drop</th>
                           <th className="py-2.5 px-3 w-40">From</th>
                           <th className="py-2.5 px-3 w-32">Status</th>
@@ -1025,7 +1050,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                       </thead>
                       <tbody>
                         {vanRoutes.length === 0 ? (
-                          <tr><td colSpan={14} className="py-6 text-center text-sm text-slate-400">
+                          <tr><td colSpan={15} className="py-6 text-center text-sm text-slate-400">
                             No Van service routes found — add one under Masters → Service Routes (Van tab) first.
                           </td></tr>
                         ) : vanRoutes.map((r, i) => {
@@ -1039,6 +1064,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                                 <td className="py-2 px-3 text-slate-500">{i + 1}</td>
                                 <td className="py-2 px-3 font-semibold text-slate-700">{r.serviceNo}{roadServiceChip(r.id)}</td>
                                 <td className="py-2 px-3 text-slate-600 text-xs">{existing.line_code || r.line_code || '—'}</td>
+                                <td className="py-2 px-3 text-center font-bold text-blue-700">{vanTripCount(existing)}</td>
                                 <td className="py-2 px-3 text-slate-600 text-xs capitalize">{pickDrop}</td>
                                 <td className="py-2 px-3 text-slate-600 text-xs">{from}</td>
                                 <td className="py-2 px-3"><div className="flex items-center gap-1.5 flex-wrap"><Badge variant="success">Created</Badge>{runStatusBadge(existing.trip_run_status)}</div></td>
@@ -1094,6 +1120,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                                 <MasterListPicker panelId={`van-line-code-panel-${r.id}`} queryKey="line-codes" queryFn={() => mastersService.getLineCodes()}
                                   valueKey="line_code" value={row.line_code || r.line_code || ''} onChange={(v) => updateVanRow(r.id, { line_code: v })} placeholder="Select" />
                               </td>
+                              <td className="py-2 px-3 text-center font-bold text-blue-700 leading-[2.75rem]">{halted ? 0 : isRoadService(row.status) ? 1 : vanTripsByKey[vanDriverKey(row)] ?? 1}</td>
                               {/* Pick/Drop and From are the service number's own trip
                                   type and first boarding point — shown, not re-entered,
                                   so a row can never disagree with its service master. */}

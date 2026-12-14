@@ -242,8 +242,8 @@ export default function SalaryGenerationPage() {
   const { data: ratesRes } = useQuery({ queryKey: ['duty-rates'], queryFn: () => payrollService.getDutyRates() })
   const rates = ratesRes?.data ?? {}
 
-  // Van / Bus driver picks ask the server for drivers; the VD split is made here.
-  const serverRole = (role: string) => role === 'van' || role === 'bus' ? 'driver' : role
+  // Van drivers (VD) are paid monthly, on their own page: never on this sheet.
+  const serverRole = (role: string) => role
   const { data, isLoading } = useQuery({
     queryKey: ['salary-gen', applied],
     queryFn: () => payrollService.getSalaryReport(applied ? { ...applied, role: serverRole(applied.role) } : applied),
@@ -262,7 +262,7 @@ export default function SalaryGenerationPage() {
   // live sheet and with crew edits made after it was generated.
   const { data: genData, isLoading: genLoading } = useQuery({
     queryKey: ['salary-generated'],
-    queryFn: () => payrollService.getGeneratedSalaries({}),
+    queryFn: () => payrollService.getGeneratedSalaries({ pay_type: 'duty' }),
   })
   const generated: any[] = useMemo(() => (genData?.data ?? []).map((r: any) => ({
     ...r,
@@ -312,14 +312,14 @@ export default function SalaryGenerationPage() {
       }
     }
     return (data?.data ?? [])
-      .filter((r: any) => applied?.role === 'van' ? !!r.is_van : applied?.role === 'bus' ? r.person_type === 'driver' && !r.is_van : true)
+      .filter((r: any) => !r.is_van)
       .map((r: any) => {
         const inp = inputs[personKey(r)] ?? blankInputs
         const arrears = money(inp.arrears), advances = money(inp.advances)
         return {
           ...r,
           role_label: roleLabel(r),
-          trips: (Number(r.totalduties) || 0) + (Number(r.halts) || 0),
+          trips: Number(r.trips) || 0,
           arrears, advances,
           final_amount: money((Number(r.amount) || 0) + arrears - advances),
           _changed: (touched.get(`${r.person_type}|${norm(r.name)}`) ?? 0) + (norm(r.dl_name) !== norm(r.name) ? touched.get(`${r.person_type}|${norm(r.dl_name)}`) ?? 0 : 0),
@@ -353,7 +353,7 @@ export default function SalaryGenerationPage() {
   const [genLock, setGenLock] = useState(false)
   const { mutate: generateSalaries, isPending: generating } = useMutation({
     mutationFn: (rows: any[]) => payrollService.generateSalary({
-      period: applied?.key,
+      period: applied?.key, pay_type: 'duty',
       rows: rows.map((r) => ({ person_type: r.person_type, person_id: r.person_id, arrears: r.arrears, advances: r.advances, remarks: inputs[personKey(r)]?.remarks ?? '' })),
     }),
     onSuccess: (res) => {
@@ -437,7 +437,7 @@ export default function SalaryGenerationPage() {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-      <PageHeader title="Salary Generation" subtitle="Duties per driver / helper for the pay period (21st to 20th of next month)" />
+      <PageHeader title="Salary Generation" subtitle="Duties per bus driver / helper for the pay period (21st to 20th of next month)" />
 
       {/* Notification: generated salaries whose trips changed afterwards. */}
       {attention.length > 0 && (
@@ -491,9 +491,7 @@ export default function SalaryGenerationPage() {
             <Label>Role</Label>
             <Select value={filter.role} onChange={(e) => setFilter({ ...filter, role: e.target.value })}>
               <option value="">Drivers &amp; Helpers</option>
-              <option value="driver">All Drivers</option>
-              <option value="bus">Bus Drivers</option>
-              <option value="van">Van Drivers (VD)</option>
+              <option value="driver">Bus Drivers</option>
               <option value="helper">Helpers</option>
             </Select>
           </div>
@@ -506,7 +504,9 @@ export default function SalaryGenerationPage() {
         <p className="text-xs text-slate-500 mt-4">
           Duty amount per duty: Driver <strong>{rupees(rates.driver_duty_rate ?? 500)}</strong>, Helper <strong>{rupees(rates.helper_duty_rate ?? 300)}</strong>.
           {' '}Change these in <Link to="/mainmasters/duty-rates" className="text-blue-600 underline">Main Masters → Duty Rates</Link>.
-          {' '}Only approved trips are counted, each in the period of its trip date (even if approved later). Names are as per Aadhaar; a name with <strong>VD</strong> is a van driver.
+          {' '}Only approved trips are counted, each in the period of its trip date (even if approved later). Names are as per Aadhaar.
+          {' '}A bus trip with only one driver counts for them as Driver 1 and Driver 2 (2 duties).
+          {' '}Van drivers (VD) and staff are on <Link to="/payroll/monthly" className="text-blue-600 underline">Monthly Salaries</Link>.
           {' '}Halts are counted but not paid here. Final Amount = Duty Amount + Arrears / Bonus − Advances / Deductions.
           {' '}Tick employees and press <strong>Generate Salary</strong> to save them with an S reference number.
         </p>

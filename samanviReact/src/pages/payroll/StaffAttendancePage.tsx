@@ -9,11 +9,12 @@ import { payrollService } from '@/services/payroll.service'
 import { formatDate, formatDateTime, todayISO } from '@/lib/utils'
 import { recentMonths, periodDates } from '@/lib/payPeriod'
 
-// Pay Roll > Staff Attendance. Every staff member on the register, marked
+// Pay Roll > Staff Attendance. Every staff member and van driver (VD), marked
 // Present or Absent for the day; every day is a working day. The register tab
 // shows a calendar month (1st to the last day) day by day with the monthly
-// salary: monthly salary / days in the month x present days. Attendance stands
-// on its own - it is not part of Salary Generation.
+// salary: monthly salary / days in the month x present days. Monthly Salaries
+// pays staff and van drivers on it; a van driver's staff_id here is 'd<id>', and
+// their amount is worked out there because it also depends on their trips.
 
 type Status = 'Present' | 'Absent'
 interface Mark { status: Status | ''; remarks: string }
@@ -75,7 +76,7 @@ export default function StaffAttendancePage() {
       toast.success(`${res.message} on ${formatDate(date)}`)
       setDirty(false)
       qc.invalidateQueries({ queryKey: ['staff-attendance', date] })
-      qc.invalidateQueries({ queryKey: ['staff-attendance-register'] })
+      qc.invalidateQueries({ queryKey: ['staff-attendance-register'] }); qc.invalidateQueries({ queryKey: ['monthly-salary-sheet'] }); qc.invalidateQueries({ queryKey: ['salary-generated'] })
     },
     onError: () => toast.error('Server error'),
     onSettled: () => { savingRef.current = false },
@@ -162,7 +163,7 @@ export default function StaffAttendancePage() {
     onSuccess: (res) => {
       if (res?.status !== 200) { toast.error(res?.message || 'Failed to save salary'); return }
       toast.success(res.message || 'Saved')
-      qc.invalidateQueries({ queryKey: ['staff-attendance-register'] })
+      qc.invalidateQueries({ queryKey: ['staff-attendance-register'] }); qc.invalidateQueries({ queryKey: ['monthly-salary-sheet'] }); qc.invalidateQueries({ queryKey: ['salary-generated'] })
     },
     onError: () => toast.error('Server error'),
   })
@@ -180,7 +181,7 @@ export default function StaffAttendancePage() {
     const present = vals.filter((v) => v === 'Present').length
     const absent = vals.filter((v) => v === 'Absent').length
     const perDay = dates.length ? Number(r.monthly_salary) / dates.length : 0
-    return { ...r, present, absent, not_marked: dates.length - present - absent, per_day: Math.round(perDay * 100) / 100, amount: Math.round(perDay * present) }
+    return { ...r, present, absent, not_marked: dates.length - present - absent, per_day: Math.round(perDay * 100) / 100, amount: r.person_type === 'driver' ? null : Math.round(perDay * present) }
   }), [regRes, dates, pending])
 
   const regColumns: Column[] = useMemo(() => [
@@ -227,7 +228,7 @@ export default function StaffAttendancePage() {
     { label: 'Absent', key: 'absent', align: 'center', render: (v) => <span className="font-bold text-red-600">{String(v)}</span> },
     { label: 'Not Marked', key: 'not_marked', align: 'center', render: (v) => <span className="text-slate-500">{String(v)}</span> },
     { label: 'Per Day (₹)', key: 'per_day', align: 'right', render: (v) => <span className="text-slate-600">{rupees(v)}</span> },
-    { label: 'Amount (₹)', key: 'amount', align: 'right', render: (v) => <span className="font-extrabold text-emerald-600">{rupees(v)}</span> },
+    { label: 'Amount (₹)', key: 'amount', align: 'right', render: (v) => v === null ? <span className="text-xs text-slate-400" title="Also depends on trips per day: see Monthly Salaries">By trips</span> : <span className="font-extrabold text-emerald-600">{rupees(v)}</span> },
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [dates, today, salaryEdits, pending])
 
@@ -240,7 +241,7 @@ export default function StaffAttendancePage() {
       if (res?.status !== 200) { toast.error(res?.message || 'Failed to save attendance'); return }
       toast.success(res.message || 'Saved')
       setPending({})
-      qc.invalidateQueries({ queryKey: ['staff-attendance-register'] })
+      qc.invalidateQueries({ queryKey: ['staff-attendance-register'] }); qc.invalidateQueries({ queryKey: ['monthly-salary-sheet'] }); qc.invalidateQueries({ queryKey: ['salary-generated'] })
       qc.invalidateQueries({ queryKey: ['staff-attendance'] })
     },
     onError: () => toast.error('Server error'),
@@ -263,7 +264,7 @@ export default function StaffAttendancePage() {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-      <PageHeader title="Staff Attendance" subtitle="Mark every staff member Present or Absent each day; the register shows each calendar month" />
+      <PageHeader title="Staff Attendance" subtitle="Mark every staff member and van driver Present or Absent each day; the register shows each calendar month" />
       <TopNavTabs tabs={TABS} activeTab={tab} onChange={setTab} />
 
       {tab === 'Daily Attendance' && (<>
@@ -326,7 +327,7 @@ export default function StaffAttendancePage() {
               <span className="inline-block w-4 h-4 rounded bg-red-500 align-middle ml-3 mr-1" /> Absent
               <span className="inline-block w-4 h-4 rounded bg-slate-100 align-middle ml-3 mr-1" /> Not marked.
               {' '}Click a day to change it (P → A → –); <strong>All P / All A</strong> fill a person's unmarked days. Changed cells have an amber ring until you press Save.
-              {' '}Amount = Monthly Salary ÷ {dates.length} days in the month × Present days; set each Monthly Salary here (saved when you leave the box).
+              {' '}Amount = Monthly Salary ÷ {dates.length} days in the month × Present days; set each Monthly Salary here (saved when you leave the box). Van drivers are paid on trips per day too, so their amount is on Monthly Salaries.
             </p>
           </div>
           <div className="mt-4 flex items-end gap-3 flex-wrap border-t border-slate-100 pt-4">

@@ -9,6 +9,8 @@ export const payrollService = {
   getSalaryChanges: (data: unknown) => api.post('/getsalarychanges', data).then((r) => r.data),
   // Generated salaries (S numbers): list with change alerts, generate, edit / refresh / mark paid, delete.
   getGeneratedSalaries: (data: unknown) => api.post('/getsalarygenerated', data).then((r) => r.data),
+  // Staff and van drivers for a calendar month: attendance, trips per day, amount.
+  getMonthlySalarySheet: (data: unknown) => api.post('/getmonthlysalarysheet', data).then((r) => r.data),
   generateSalary: (data: unknown) => api.post('/generatesalary', data).then((r) => r.data),
   updateGeneratedSalary: (data: unknown) => api.post('/updatesalarygenerated', data).then((r) => r.data),
   deleteGeneratedSalary: (data: unknown) => api.post('/deletesalarygenerated', data).then((r) => r.data),

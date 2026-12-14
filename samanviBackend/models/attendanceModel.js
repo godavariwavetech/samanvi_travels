@@ -3,9 +3,14 @@
 // One row per staff member per day: Present or Absent. Every day is a working
 // day (no week-offs or holidays); a day never marked is "Not marked". The
 // register is kept by calendar month (1st to last day). Attendance stands on
-// its own: it does not feed Salary Generation. The monthly salary kept on
-// staff_register.monthly_salary is set from the register, which shows each
-// month's amount as monthly salary / days in the month x present days.
+// its own: it does not feed Salary Generation (driver / helper duties); it feeds
+// Monthly Salaries (models/monthlySalaryModel.js).
+//
+// Van drivers (VD in the name) are marked here as well. They live on the driver
+// register, so a row belongs to person_type 'staff' or 'driver' + that
+// register's id, and the API hands a driver out as staff_id 'd<id>' to keep the
+// two registers' ids apart. Monthly salary: staff_register.monthly_salary, or
+// van_driver_salary for a van driver.
 var sqldb = require('../config/dbconnect');
 var moment = require('moment');
 
@@ -29,6 +34,49 @@ sqldb.query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHE
   });
 });
 
+// Older tables hold staff only: one ALTER adds the person type and moves the
+// one-mark-a-day key onto it.
+sqldb.query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'staff_attendance' AND COLUMN_NAME = 'person_type'", function (err, rows) {
+  if (err || (rows && rows.length)) return;
+  sqldb.query("ALTER TABLE staff_attendance ADD COLUMN person_type VARCHAR(10) NOT NULL DEFAULT 'staff' AFTER id, DROP INDEX uq_staff_day, ADD UNIQUE KEY uq_person_day (person_type, staff_id, att_date)", function (aErr) {
+    if (aErr) console.log('[DB] staff_attendance.person_type migration:', aErr.message);
+  });
+});
+sqldb.query(`CREATE TABLE IF NOT EXISTS van_driver_salary (
+  driver_id INT NOT NULL PRIMARY KEY,
+  monthly_salary DECIMAL(12,2) NOT NULL DEFAULT 0,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+)`, function (err) { if (err) console.log('[DB] van_driver_salary migration:', err.message); });
+
+// '12' = staff 12, 'd12' = van driver 12; null when it is neither.
+function parsePerson(key) {
+  var m = /^(d?)([1-9]\d*)$/.exec(String(key == null ? '' : key));
+  return m ? { type: m[1] ? 'driver' : 'staff', id: Number(m[2]) } : null;
+}
+
+// Everyone paid monthly: active staff, then active van drivers.
+function listPeople(callback) {
+  sqldb.query(`SELECT s.id, s.idNumber AS id_number, COALESCE(NULLIF(TRIM(s.fullName), ''), s.nickName) AS name,
+      s.designation, s.mobile, COALESCE(s.monthly_salary, 0) AS monthly_salary
+    FROM staff_register s WHERE s.d_in = 0 ORDER BY s.fullName`, function (err, staff) {
+    if (err) return callback(err);
+    sqldb.query(`SELECT d.*, COALESCE(v.monthly_salary, 0) AS van_monthly_salary
+      FROM driver_register d LEFT JOIN van_driver_salary v ON v.driver_id = d.id
+      WHERE d.d_in = 0 ORDER BY d.nickname`, function (dErr, drivers) {
+      if (dErr) return callback(dErr);
+      var isVan = require('./salaryModel').isVanName;
+      var out = (staff || []).map(function (s) {
+        return { staff_id: s.id, person_type: 'staff', person_id: s.id, id_number: s.id_number, name: s.name, dl_name: '', designation: s.designation, mobile: s.mobile, monthly_salary: s.monthly_salary };
+      });
+      (drivers || []).filter(function (d) { return isVan(d.nickname, d.driver_name); }).forEach(function (d) {
+        out.push({ staff_id: 'd' + d.id, person_type: 'driver', person_id: d.id, id_number: d.driver_id_number, name: String(d.nickname || d.driver_name || '').trim(), dl_name: d.driver_name || '', designation: 'Van Driver', mobile: d.mobile_number || '', monthly_salary: d.van_monthly_salary });
+      });
+      callback(null, out);
+    });
+  });
+}
+exports.listPeople = listPeople;
+
 var STATUSES = ['Present', 'Absent'];
 var isDate = function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && moment(v, 'YYYY-MM-DD', true).isValid(); };
 var todayIST = function () { return moment().utcOffset('+05:30').format('YYYY-MM-DD'); };
@@ -43,19 +91,21 @@ function userName(auth, cb) {
   });
 }
 
-// Active staff with their mark for one day.
+// Active staff and van drivers with their mark for one day.
 exports.dayMdl = function (data, callback) {
   var date = String(data.date || '');
   if (!isDate(date)) return callback(null, { status: 400, message: 'Pick a date' });
-  sqldb.query(`SELECT s.id AS staff_id, s.idNumber AS id_number, COALESCE(NULLIF(TRIM(s.fullName), ''), s.nickName) AS name,
-      s.designation, s.mobile, COALESCE(s.monthly_salary, 0) AS monthly_salary,
-      a.status, a.remarks, a.marked_by_name, a.marked_at
-    FROM staff_register s
-    LEFT JOIN staff_attendance a ON a.staff_id = s.id AND a.att_date = ?
-    WHERE s.d_in = 0
-    ORDER BY s.fullName`, [date], function (err, rows) {
+  listPeople(function (err, people) {
     if (err) return callback(err);
-    callback(null, { status: 200, data: rows || [] });
+    sqldb.query('SELECT person_type, staff_id, status, remarks, marked_by_name, marked_at FROM staff_attendance WHERE att_date = ?', [date], function (aErr, marks) {
+      if (aErr) return callback(aErr);
+      var by = {};
+      (marks || []).forEach(function (m) { by[m.person_type + '|' + m.staff_id] = m; });
+      callback(null, { status: 200, data: people.map(function (p) {
+        var m = by[p.person_type + '|' + p.person_id] || {};
+        return Object.assign({}, p, { status: m.status || null, remarks: m.remarks || null, marked_by_name: m.marked_by_name || null, marked_at: m.marked_at || null });
+      }) });
+    });
   });
 };
 
@@ -64,12 +114,12 @@ exports.saveDayMdl = function (auth, data, callback) {
   var date = String(data.date || '');
   if (!isDate(date)) return callback(null, { status: 400, message: 'Pick a date' });
   if (date > todayIST()) return callback(null, { status: 400, message: 'Attendance cannot be marked for a future date' });
-  var rows = (Array.isArray(data.rows) ? data.rows : []).filter(function (r) { return r && Number(r.staff_id) > 0 && STATUSES.indexOf(r.status) >= 0; });
+  var rows = (Array.isArray(data.rows) ? data.rows : []).filter(function (r) { return r && parsePerson(r.staff_id) && STATUSES.indexOf(r.status) >= 0; });
   if (!rows.length) return callback(null, { status: 400, message: 'Mark at least one staff member Present or Absent' });
   userName(auth, function (uErr, user) {
     if (uErr) return callback(uErr);
-    var values = rows.map(function (r) { return [Number(r.staff_id), date, r.status, String(r.remarks || '').slice(0, 255) || null, user.id, user.name]; });
-    sqldb.query(`INSERT INTO staff_attendance (staff_id, att_date, status, remarks, marked_by_id, marked_by_name) VALUES ?
+    var values = rows.map(function (r) { var p = parsePerson(r.staff_id); return [p.type, p.id, date, r.status, String(r.remarks || '').slice(0, 255) || null, user.id, user.name]; });
+    sqldb.query(`INSERT INTO staff_attendance (person_type, staff_id, att_date, status, remarks, marked_by_id, marked_by_name) VALUES ?
       ON DUPLICATE KEY UPDATE status = VALUES(status), remarks = VALUES(remarks), marked_by_id = VALUES(marked_by_id), marked_by_name = VALUES(marked_by_name)`,
       [values], function (err) {
         if (err) return callback(err);
@@ -87,11 +137,11 @@ exports.saveBulkMdl = function (auth, data, callback) {
   var clean = [];
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i] || {};
-    var id = Number(r.staff_id), date = String(r.date || ''), status = String(r.status || '');
-    if (!id || !isDate(date)) return callback(null, { status: 400, message: 'A row has no staff or date' });
+    var person = parsePerson(r.staff_id), date = String(r.date || ''), status = String(r.status || '');
+    if (!person || !isDate(date)) return callback(null, { status: 400, message: 'A row has no staff or date' });
     if (date > today) return callback(null, { status: 400, message: 'Attendance cannot be marked for a future date (' + date + ')' });
     if (status && STATUSES.indexOf(status) < 0) return callback(null, { status: 400, message: 'Status must be Present or Absent' });
-    clean.push({ id: id, date: date, status: status });
+    clean.push({ type: person.type, id: person.id, date: date, status: status });
   }
   if (!clean.length) return callback(null, { status: 400, message: 'Nothing to save' });
   if (clean.length > 5000) return callback(null, { status: 400, message: 'Too many changes at once - save a smaller range' });
@@ -106,15 +156,15 @@ exports.saveBulkMdl = function (auth, data, callback) {
         if (tErr) { conn.release(); return callback(tErr); }
         var doMarks = function (next) {
           if (!marks.length) return next();
-          conn.query(`INSERT INTO staff_attendance (staff_id, att_date, status, marked_by_id, marked_by_name) VALUES ?
+          conn.query(`INSERT INTO staff_attendance (person_type, staff_id, att_date, status, marked_by_id, marked_by_name) VALUES ?
             ON DUPLICATE KEY UPDATE status = VALUES(status), marked_by_id = VALUES(marked_by_id), marked_by_name = VALUES(marked_by_name)`,
-            [marks.map(function (m) { return [m.id, m.date, m.status, user.id, user.name]; })], function (e) { if (e) return fail(e); next(); });
+            [marks.map(function (m) { return [m.type, m.id, m.date, m.status, user.id, user.name]; })], function (e) { if (e) return fail(e); next(); });
         };
         var doClears = function (next) {
           if (!clears.length) return next();
-          var where = clears.map(function () { return '(staff_id = ? AND att_date = ?)'; }).join(' OR ');
+          var where = clears.map(function () { return '(person_type = ? AND staff_id = ? AND att_date = ?)'; }).join(' OR ');
           var params = [];
-          clears.forEach(function (c) { params.push(c.id, c.date); });
+          clears.forEach(function (c) { params.push(c.type, c.id, c.date); });
           conn.query('DELETE FROM staff_attendance WHERE ' + where, params, function (e) { if (e) return fail(e); next(); });
         };
         doMarks(function () {
@@ -131,28 +181,43 @@ exports.saveBulkMdl = function (auth, data, callback) {
   });
 };
 
-// Register for a date range: every active staff member with each day's mark.
+// People with days = { 'YYYY-MM-DD': 'Present' | 'Absent' }.
+function registerRows(from, to, callback) {
+  listPeople(function (err, people) {
+    if (err) return callback(err);
+    sqldb.query("SELECT person_type, staff_id, DATE_FORMAT(att_date, '%Y-%m-%d') AS d, status FROM staff_attendance WHERE att_date BETWEEN ? AND ?", [from, to], function (aErr, marks) {
+      if (aErr) return callback(aErr);
+      var by = {};
+      (marks || []).forEach(function (m) { var k = m.person_type + '|' + m.staff_id; (by[k] = by[k] || {})[m.d] = m.status; });
+      callback(null, people.map(function (p) { return Object.assign({}, p, { days: by[p.person_type + '|' + p.person_id] || {} }); }));
+    });
+  });
+}
+exports.registerRows = registerRows;
+
+// Register for a date range: everyone paid monthly with each day's mark.
 exports.registerMdl = function (data, callback) {
   var from = String(data.fromdate || ''), to = String(data.todate || '');
   if (!isDate(from) || !isDate(to) || from > to) return callback(null, { status: 400, message: 'Pick a valid period' });
-  sqldb.query(`SELECT s.id AS staff_id, s.idNumber AS id_number, COALESCE(NULLIF(TRIM(s.fullName), ''), s.nickName) AS name,
-      s.designation, COALESCE(s.monthly_salary, 0) AS monthly_salary
-    FROM staff_register s WHERE s.d_in = 0 ORDER BY s.fullName`, function (err, staff) {
+  registerRows(from, to, function (err, rows) {
     if (err) return callback(err);
-    sqldb.query("SELECT staff_id, DATE_FORMAT(att_date, '%Y-%m-%d') AS d, status FROM staff_attendance WHERE att_date BETWEEN ? AND ?", [from, to], function (aErr, marks) {
-      if (aErr) return callback(aErr);
-      var byStaff = {};
-      (marks || []).forEach(function (m) { (byStaff[m.staff_id] = byStaff[m.staff_id] || {})[m.d] = m.status; });
-      callback(null, { status: 200, data: (staff || []).map(function (s) { return Object.assign({}, s, { days: byStaff[s.staff_id] || {} }); }) });
-    });
+    callback(null, { status: 200, data: rows });
   });
 };
 
 exports.setSalaryMdl = function (data, callback) {
-  var id = Number(data.staff_id), amount = Number(data.monthly_salary);
-  if (!id) return callback(null, { status: 400, message: 'Staff not found' });
+  var person = parsePerson(data.staff_id), amount = Number(data.monthly_salary);
+  if (!person) return callback(null, { status: 400, message: 'Staff not found' });
   if (!isFinite(amount) || amount < 0) return callback(null, { status: 400, message: 'Monthly salary must be 0 or more' });
-  sqldb.query('UPDATE staff_register SET monthly_salary = ? WHERE id = ? AND d_in = 0', [Math.round(amount * 100) / 100, id], function (err, res) {
+  amount = Math.round(amount * 100) / 100;
+  if (person.type === 'driver') {
+    return sqldb.query('INSERT INTO van_driver_salary (driver_id, monthly_salary) SELECT id, ? FROM driver_register WHERE id = ? AND d_in = 0 ON DUPLICATE KEY UPDATE monthly_salary = VALUES(monthly_salary)', [amount, person.id], function (err, res) {
+      if (err) return callback(err);
+      if (!res || !res.affectedRows) return callback(null, { status: 404, message: 'Van driver not found' });
+      callback(null, { status: 200, message: 'Monthly salary saved' });
+    });
+  }
+  sqldb.query('UPDATE staff_register SET monthly_salary = ? WHERE id = ? AND d_in = 0', [amount, person.id], function (err, res) {
     if (err) return callback(err);
     if (!res || !res.affectedRows) return callback(null, { status: 404, message: 'Staff not found' });
     callback(null, { status: 200, message: 'Monthly salary saved' });

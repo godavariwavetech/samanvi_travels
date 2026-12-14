@@ -14,6 +14,10 @@
 // the row so the page can say so; Refresh pulls the live counts into the row.
 // An employee is generated once per period; delete the row to generate again.
 // A Paid row is locked.
+//
+// pay_type tells how a row is paid: 'duty' (bus drivers and helpers, 21st-20th,
+// the sheet above) or 'monthly' (staff and van drivers, calendar month, from
+// monthlySalaryModel). For a monthly row duties / present_days are days present.
 var sqldb = require('../config/dbconnect');
 var refnum = require('../utils/refnumber');
 var moment = require('moment');
@@ -24,6 +28,7 @@ sqldb.query(`CREATE TABLE IF NOT EXISTS salary_generated (
   period VARCHAR(7) NOT NULL,
   fromdate DATE NOT NULL,
   todate DATE NOT NULL,
+  pay_type VARCHAR(10) NOT NULL DEFAULT 'duty',
   person_type VARCHAR(10) NOT NULL,
   person_id INT NOT NULL,
   name VARCHAR(200) DEFAULT NULL,
@@ -36,6 +41,9 @@ sqldb.query(`CREATE TABLE IF NOT EXISTS salary_generated (
   present_days INT DEFAULT NULL,
   absent_days INT DEFAULT NULL,
   designation VARCHAR(100) DEFAULT NULL,
+  monthly_salary DECIMAL(12,2) DEFAULT NULL,
+  paid_days DECIMAL(6,2) DEFAULT NULL,
+  target_trips INT DEFAULT NULL,
   rate DECIMAL(12,2) NOT NULL DEFAULT 0,
   duty_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
   arrears DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -61,7 +69,8 @@ sqldb.query(`CREATE TABLE IF NOT EXISTS salary_generated (
 )`, function (err) { if (err) console.log('[DB] salary_generated migration:', err.message); });
 
 // Columns added after the table was first created (staff salaries from attendance).
-['present_days INT DEFAULT NULL', 'absent_days INT DEFAULT NULL', 'designation VARCHAR(100) DEFAULT NULL'].forEach(function (ddl) {
+['present_days INT DEFAULT NULL', 'absent_days INT DEFAULT NULL', 'designation VARCHAR(100) DEFAULT NULL',
+  "pay_type VARCHAR(10) NOT NULL DEFAULT 'duty'", 'monthly_salary DECIMAL(12,2) DEFAULT NULL', 'paid_days DECIMAL(6,2) DEFAULT NULL', 'target_trips INT DEFAULT NULL'].forEach(function (ddl) {
   var col = ddl.split(' ')[0];
   sqldb.query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'salary_generated' AND COLUMN_NAME = ?", [col], function (err, rows) {
     if (err || (rows && rows.length)) return;
@@ -103,8 +112,22 @@ function userName(auth, cb) {
   });
 }
 
+// Pay dates of a period: a calendar month when paid monthly.
+function datesOf(period, payType) {
+  return payType === 'monthly' ? require('./monthlySalaryModel').monthDates(period) : periodDates(period);
+}
+
 // Live sheet rows for a period, keyed person_type|person_id.
-function liveSheet(dates, cb) {
+function liveSheet(period, payType, cb) {
+  if (payType === 'monthly') {
+    return require('./monthlySalaryModel').sheetRows(period, function (err, rows) {
+      if (err) return cb(err);
+      var map = {};
+      rows.forEach(function (r) { map[r.person_type + '|' + r.person_id] = r; });
+      cb(null, map);
+    });
+  }
+  var dates = periodDates(period);
   mainModel().getsalaryreportMdl({ fromdate: dates.fromdate, todate: dates.todate, role: '' }, function (err, rows) {
     if (err) return cb(err);
     var map = {};
@@ -117,12 +140,13 @@ var amountsOf = function (live, arrears, advances) {
   var duties = live ? Number(live.totalduties) || 0 : 0;
   var halts = live ? Number(live.halts) || 0 : 0;
   var dutyAmount = live ? money(live.amount) : 0;
-  var staff = live && live.person_type === 'staff';
+  var monthly = !!live && live.monthly_salary !== undefined;
   return {
-    // A staff member has no trips; their duties are present days.
-    trips: staff ? 0 : duties + halts, duties: duties, halts: halts,
-    present_days: staff ? Number(live.present_days) || 0 : null,
-    absent_days: staff ? Number(live.absent_days) || 0 : null,
+    // Paid monthly: duties are the present days.
+    trips: live ? Number(live.trips) || 0 : 0, duties: duties, halts: halts,
+    present_days: monthly ? Number(live.present_days) || 0 : null,
+    absent_days: monthly ? Number(live.absent_days) || 0 : null,
+    monthly_salary: monthly ? money(live.monthly_salary) : null, paid_days: monthly ? live.paid_days : null, target_trips: monthly ? live.target_trips : null,
     rate: live ? money(live.rate) : 0, duty_amount: dutyAmount,
     final_amount: money(dutyAmount + money(arrears) - money(advances)),
   };
@@ -133,19 +157,21 @@ var amountsOf = function (live, arrears, advances) {
 exports.listMdl = function (data, callback) {
   var where = 'd_in = 0', params = [];
   if (data.period) { where += ' AND period = ?'; params.push(String(data.period)); }
+  if (data.pay_type) { where += ' AND pay_type = ?'; params.push(String(data.pay_type)); }
   sqldb.query('SELECT * FROM salary_generated WHERE ' + where + ' ORDER BY period DESC, id DESC', params, function (err, rows) {
     if (err) return callback(err);
     rows = rows || [];
-    var periods = Array.from(new Set(rows.map(function (r) { return r.period; })));
+    var periods = Array.from(new Set(rows.map(function (r) { return r.pay_type + '|' + r.period; })));
     var live = {}, changes = {};
     var i = 0;
     (function next() {
       if (i >= periods.length) return finish();
-      var p = periods[i++], dates = periodDates(p);
+      var p = periods[i++], payType = p.split('|')[0], period = p.split('|')[1], dates = datesOf(period, payType);
       if (!dates) return next();
-      liveSheet(dates, function (lErr, map) {
+      liveSheet(period, payType, function (lErr, map) {
         if (lErr) return callback(lErr);
         live[p] = map;
+        if (payType === 'monthly') return next();
         mainModel().getsalarychangesMdl(dates, function (cErr, list) {
           if (cErr) return callback(cErr);
           changes[p] = list || [];
@@ -155,7 +181,7 @@ exports.listMdl = function (data, callback) {
     })();
     function finish() {
       callback(null, rows.map(function (r) {
-        var lv = (live[r.period] || {})[r.person_type + '|' + r.person_id];
+        var lv = (live[r.pay_type + '|' + r.period] || {})[r.person_type + '|' + r.person_id];
         var liveDuties = lv ? Number(lv.totalduties) || 0 : 0;
         var liveHalts = lv ? Number(lv.halts) || 0 : 0;
         var liveAmount = lv ? money(lv.amount) : 0;
@@ -163,8 +189,8 @@ exports.listMdl = function (data, callback) {
         var names = [norm(r.name), norm(r.dl_name)].filter(Boolean);
         var kind = r.person_type === 'helper' ? 'helper' : 'driver';
         var edits = [];
-        // Crew edits concern drivers and helpers only; staff change through attendance.
-        (r.person_type === 'staff' ? [] : changes[r.period] || []).forEach(function (c) {
+        // Crew edits matter to duty pay; a monthly row changes through attendance and trip counts.
+        (r.person_type === 'staff' || r.pay_type === 'monthly' ? [] : changes[r.pay_type + '|' + r.period] || []).forEach(function (c) {
           if (!moment(c.changed_at).isAfter(since)) return;
           (c.changes || []).forEach(function (p) {
             var pk = p.role === 'Helper' ? 'helper' : 'driver';
@@ -175,9 +201,12 @@ exports.listMdl = function (data, callback) {
           });
         });
         var countsChanged = liveDuties !== Number(r.duties) || liveHalts !== Number(r.halts) || liveAmount !== money(r.duty_amount);
+        var liveTrips = lv ? Number(lv.trips) || 0 : 0;
+        if (r.pay_type === 'monthly' && liveTrips !== Number(r.trips)) countsChanged = true;
         return Object.assign({}, r, {
-          live_present: lv && lv.person_type === 'staff' ? Number(lv.present_days) || 0 : null,
-          live_absent: lv && lv.person_type === 'staff' ? Number(lv.absent_days) || 0 : null,
+          live_trips: liveTrips,
+          live_present: lv && r.pay_type === 'monthly' ? Number(lv.present_days) || 0 : null,
+          live_absent: lv && r.pay_type === 'monthly' ? Number(lv.absent_days) || 0 : null,
           live_duties: liveDuties, live_halts: liveHalts, live_amount: liveAmount,
           counts_changed: countsChanged, edits_after: edits,
           needs_attention: countsChanged || edits.length > 0,
@@ -193,8 +222,9 @@ var generatingPeriods = new Set();
 // Counts are taken from the live sheet here, never from the browser.
 exports.generateMdl = function (auth, data, callback) {
   var period = String(data.period || '');
-  var dates = periodDates(period);
-  if (!dates) return callback(null, { status: 400, message: 'Pick a pay period' });
+  var payType = data.pay_type === 'monthly' ? 'monthly' : 'duty';
+  var dates = datesOf(period, payType);
+  if (!dates) return callback(null, { status: 400, message: payType === 'monthly' ? 'Pick a month' : 'Pick a pay period' });
   var picked = Array.isArray(data.rows) ? data.rows.filter(function (r) { return r && r.person_type && r.person_id; }) : [];
   if (!picked.length) return callback(null, { status: 400, message: 'Tick at least one employee to generate' });
   for (var k = 0; k < picked.length; k++) {
@@ -217,10 +247,15 @@ exports.generateMdl = function (auth, data, callback) {
         var d0 = already[dup[0].person_type + '|' + dup[0].person_id];
         return callback(null, { status: 409, message: (d0.name || 'An employee') + ' is already generated for this period (' + d0.c_number + ')' + (dup.length > 1 ? ' and ' + (dup.length - 1) + ' more' : '') + '. Delete it first to generate again.' });
       }
-      liveSheet(dates, function (lErr, map) {
+      liveSheet(period, payType, function (lErr, map) {
         if (lErr) return callback(lErr);
         var missing = picked.filter(function (r) { return !map[r.person_type + '|' + r.person_id]; });
-        if (missing.length) return callback(null, { status: 400, message: 'Some ticked employees have no approved trips in this period any more. Reload the sheet and try again.' });
+        if (missing.length) return callback(null, { status: 400, message: (payType === 'monthly' ? 'Some ticked people are no longer on the register.' : 'Some ticked employees have no approved trips in this period any more.') + ' Reload the sheet and try again.' });
+        var live_ = picked.map(function (r) { return map[r.person_type + '|' + r.person_id]; });
+        var noSalary = payType === 'monthly' && live_.filter(function (lv) { return !(lv.monthly_salary > 0); })[0];
+        if (noSalary) return callback(null, { status: 400, message: 'Set a monthly salary for ' + noSalary.name + ' first' });
+        var onMonthly = payType === 'duty' && live_.filter(function (lv) { return lv.is_van; })[0];
+        if (onMonthly) return callback(null, { status: 400, message: onMonthly.name + ' is a van driver, paid on Monthly Salaries' });
         sqldb.getConnection(function (cErr, conn) {
           if (cErr) return callback(cErr);
           conn.beginTransaction(function (tErr) {
@@ -235,10 +270,10 @@ exports.generateMdl = function (auth, data, callback) {
                   var a = amountsOf(lv, r.arrears, r.advances);
                   return [numbers[idx], period, dates.fromdate, dates.todate, lv.person_type, Number(lv.person_id), lv.name, lv.dl_name, lv.id_number,
                     lv.person_type === 'driver' && isVanName(lv.name, lv.dl_name) ? 1 : 0, a.trips, a.duties, a.halts, a.rate, a.duty_amount, money(r.arrears), money(r.advances), a.final_amount,
-                    String(r.remarks || '').slice(0, 2000), 'Generated', user.id, user.name, a.present_days, a.absent_days, lv.designation || null];
+                    String(r.remarks || '').slice(0, 2000), 'Generated', user.id, user.name, a.present_days, a.absent_days, lv.designation || null, payType, a.monthly_salary, a.paid_days, a.target_trips];
                 });
                 conn.query(`INSERT INTO salary_generated (c_number, period, fromdate, todate, person_type, person_id, name, dl_name, id_number,
-                    is_van, trips, duties, halts, rate, duty_amount, arrears, advances, final_amount, remarks, status, generated_by_id, generated_by_name, present_days, absent_days, designation) VALUES ?`,
+                    is_van, trips, duties, halts, rate, duty_amount, arrears, advances, final_amount, remarks, status, generated_by_id, generated_by_name, present_days, absent_days, designation, pay_type, monthly_salary, paid_days, target_trips) VALUES ?`,
                   [values], function (iErr) {
                     if (iErr) return conn.rollback(function () { conn.release(); callback(iErr); });
                     conn.commit(function (cmErr) {
@@ -279,21 +314,21 @@ exports.updateMdl = function (auth, data, callback) {
       if (arrears < 0 || advances < 0) return callback(null, { status: 400, message: 'Arrears and advances cannot be negative' });
       var remarks = data.remarks === undefined ? row.remarks : String(data.remarks || '').slice(0, 2000);
       var save = function (counts) {
-        var a = counts || { trips: row.trips, duties: row.duties, halts: row.halts, rate: row.rate, duty_amount: money(row.duty_amount), present_days: row.present_days, absent_days: row.absent_days };
+        var a = counts || { trips: row.trips, duties: row.duties, halts: row.halts, rate: row.rate, duty_amount: money(row.duty_amount), present_days: row.present_days, absent_days: row.absent_days, monthly_salary: row.monthly_salary, paid_days: row.paid_days, target_trips: row.target_trips };
         var finalAmount = money(money(a.duty_amount) + money(arrears) - money(advances));
-        var sql = 'UPDATE salary_generated SET trips = ?, duties = ?, halts = ?, present_days = ?, absent_days = ?, rate = ?, duty_amount = ?, arrears = ?, advances = ?, final_amount = ?, remarks = ?, updated_by_name = ?, updated_at = NOW(), edit_reason = COALESCE(?, edit_reason)' +
+        var sql = 'UPDATE salary_generated SET trips = ?, duties = ?, halts = ?, present_days = ?, absent_days = ?, monthly_salary = ?, paid_days = ?, target_trips = ?, rate = ?, duty_amount = ?, arrears = ?, advances = ?, final_amount = ?, remarks = ?, updated_by_name = ?, updated_at = NOW(), edit_reason = COALESCE(?, edit_reason)' +
           (counts ? ', refreshed_at = NOW()' : '') + ' WHERE id = ? AND d_in = 0';
-        var params = [a.trips, a.duties, a.halts, a.present_days, a.absent_days, a.rate, a.duty_amount, arrears, advances, finalAmount, remarks, user.name, data.reason ? String(data.reason).slice(0, 2000) : null, id];
+        var params = [a.trips, a.duties, a.halts, a.present_days, a.absent_days, a.monthly_salary, a.paid_days, a.target_trips, a.rate, a.duty_amount, arrears, advances, finalAmount, remarks, user.name, data.reason ? String(data.reason).slice(0, 2000) : null, id];
         sqldb.query(sql, params, function (sErr) {
           if (sErr) return callback(sErr);
-          callback(null, { status: 200, message: row.c_number + (counts ? (row.person_type === 'staff' ? ' refreshed with the latest attendance' : ' refreshed with the latest trips') : ' updated') });
+          callback(null, { status: 200, message: row.c_number + (counts ? (row.pay_type === 'monthly' ? ' refreshed with the latest attendance and trips' : ' refreshed with the latest trips') : ' updated') });
         });
       };
       if (!data.refresh) return save(null);
-      var dates = periodDates(row.period);
-      liveSheet(dates, function (lErr, map) {
+      liveSheet(row.period, row.pay_type, function (lErr, map) {
         if (lErr) return callback(lErr);
         var lv = map[row.person_type + '|' + row.person_id];
+        if (row.pay_type === 'monthly' && !(lv && lv.monthly_salary > 0)) return callback(null, { status: 400, message: row.name + ' has no monthly salary now, or is off the register' });
         save(amountsOf(lv, arrears, advances));
       });
     });

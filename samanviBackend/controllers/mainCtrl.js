@@ -3470,8 +3470,13 @@ exports.tripcreated = function (req, res) {
   tripcreatedNow(req, res, data);
 };
 function tripcreatedNow(req, res, data) {
+  // An edit keeps the number the trip already has, so it skips both lookups
+  // that only a new trip needs.
+  var isEdit = data.type == "edit";
+  var lastId = isEdit ? function (cb) { cb(null, []); } : appmdl.maintripexpenseuniquenoMdl;
+  var mintNumber = isEdit ? function (_date, cb) { cb(null, null); } : appmdl.nextTripNumberMdl;
 
-  appmdl.maintripexpenseuniquenoMdl(async function (err, cresults1) {
+  lastId(async function (err, cresults1) {
     if (err) {
       //console.log()"err " + err);
       res.status(500).send("Server Error");
@@ -3481,7 +3486,7 @@ function tripcreatedNow(req, res, data) {
     c_id = c_id * 1 + 1;
     // T<yymmdd><nnn> for the trip's date (utils/refnumber); an edit never mints,
     // it keeps the number the trip already has.
-    appmdl.nextTripNumberMdl(data.trip_date, function (numErr, minted) {
+    mintNumber(data.trip_date, function (numErr, minted) {
     if (numErr) { console.log(numErr); res.send({ status: 500, data: null }); return; }
     const c_number = data.type == "edit" ? data.c_number : minted;
 

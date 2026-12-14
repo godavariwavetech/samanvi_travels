@@ -125,6 +125,7 @@ app.use(logErrors);
 // front of the server; a cached GET made a just-saved fuel entry invisible
 // on the list until a hard refresh.
 app.use('/nodeapp', function (req, res, next) { res.set('Cache-Control', 'no-store'); next(); });
+app.use('/nodeapp', require('./utils/gzipJson'));
 app.use('/nodeapp', function (req, res, next) {
     if (!rolePermissionsReady) return res.status(503).json({ status: 503, msg: 'Application is initializing' });
     next();

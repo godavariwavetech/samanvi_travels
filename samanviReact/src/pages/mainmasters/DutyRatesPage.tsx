@@ -13,20 +13,23 @@ export default function DutyRatesPage() {
   const qc = useQueryClient()
   const { data, isLoading } = useQuery({ queryKey: ['duty-rates'], queryFn: () => payrollService.getDutyRates() })
   const saved = {
+    perDay: String(data?.data?.van_trips_per_day ?? ''),
     driver: String(data?.data?.driver_duty_rate ?? ''),
     helper: String(data?.data?.helper_duty_rate ?? ''),
   }
-  const [form, setForm] = useState({ driver: '', helper: '' })
-  useEffect(() => { setForm(saved) }, [saved.driver, saved.helper]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [form, setForm] = useState({ driver: '', helper: '', perDay: '' })
+  useEffect(() => { setForm(saved) }, [saved.driver, saved.helper, saved.perDay]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const valid = (v: string) => v.trim() !== '' && Number.isFinite(Number(v)) && Number(v) >= 0
-  const changed = form.driver !== saved.driver || form.helper !== saved.helper
-  const canSave = valid(form.driver) && valid(form.helper) && changed
+  const changed = form.driver !== saved.driver || form.helper !== saved.helper || form.perDay !== saved.perDay
+  const validPerDay = /^[1-9]\d*$/.test(form.perDay.trim())
+  const canSave = valid(form.driver) && valid(form.helper) && validPerDay && changed
 
   const { mutate: save, isPending } = useMutation({
     mutationFn: () => payrollService.saveDutyRates({
       driver_duty_rate: form.driver.trim(),
       helper_duty_rate: form.helper.trim(),
+      van_trips_per_day: form.perDay.trim(),
       userid: localStorage.getItem('user_id'),
       usrnm: localStorage.getItem('usr_nm'),
     }),
@@ -35,6 +38,8 @@ export default function DutyRatesPage() {
         toast.success('Duty amounts saved')
         qc.invalidateQueries({ queryKey: ['duty-rates'] })
         qc.invalidateQueries({ queryKey: ['salary-gen'] })
+        qc.invalidateQueries({ queryKey: ['salary-generated'] })
+        qc.invalidateQueries({ queryKey: ['monthly-salary-sheet'] })
       } else toast.error(res.msg ?? 'Failed to save')
     },
     onError: () => toast.error('Server error'),
@@ -67,6 +72,13 @@ export default function DutyRatesPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {field('driver', 'Driver (₹ per duty)')}
           {field('helper', 'Helper (₹ per duty)')}
+          <div>
+            <Label>Van driver: trips for a full day <span className="text-red-500">*</span></Label>
+            <Input type="number" min={1} step={1} value={form.perDay} disabled={isLoading}
+              onChange={(e) => setForm({ ...form, perDay: e.target.value })}
+              onKeyDown={(e) => e.key === 'Enter' && canSave && save()} />
+            <p className="text-xs text-slate-500 mt-1">Used in Monthly Salaries: a day with fewer trips is paid in proportion.</p>
+          </div>
         </div>
         <div className="flex justify-end mt-5">
           <Button onClick={() => save()} disabled={isPending || !canSave}>

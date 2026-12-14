@@ -7193,14 +7193,16 @@ exports.savehaltbetaMdl = function (data, callback) {
 // What one duty pays a driver / a helper, set on Main Masters > Duty Rates.
 // Kept in app_settings like halt_beta; until someone saves them the company
 // defaults (500 / 300) apply.
-var DUTY_RATE_DEFAULTS = { driver_duty_rate: '500', helper_duty_rate: '300' };
+// van_trips_per_day is the trips a van driver must do for a full day's pay
+// (monthly salaries, models/monthlySalaryModel.js).
+var DUTY_RATE_DEFAULTS = { driver_duty_rate: '500', helper_duty_rate: '300', van_trips_per_day: '4' };
 
 function readDutyRates(callback) {
   sqldb.query(
-    "SELECT setting_key, setting_value FROM app_settings WHERE setting_key IN ('driver_duty_rate','helper_duty_rate')",
+    "SELECT setting_key, setting_value FROM app_settings WHERE setting_key IN ('driver_duty_rate','helper_duty_rate','van_trips_per_day')",
     function (err, rows) {
       if (err) return callback(err);
-      var out = { driver_duty_rate: DUTY_RATE_DEFAULTS.driver_duty_rate, helper_duty_rate: DUTY_RATE_DEFAULTS.helper_duty_rate };
+      var out = Object.assign({}, DUTY_RATE_DEFAULTS);
       (rows || []).forEach(function (r) {
         if (r.setting_value !== null && String(r.setting_value).trim() !== '') out[r.setting_key] = String(r.setting_value);
       });
@@ -7209,6 +7211,7 @@ function readDutyRates(callback) {
   );
 }
 
+exports.readDutyRates = readDutyRates;
 exports.getdutyratesMdl = function (data, callback) {
   readDutyRates(callback);
 };
@@ -7222,12 +7225,16 @@ exports.savedutyratesMdl = function (data, callback) {
       return callback(new Error((keys[i] === 'driver_duty_rate' ? 'Driver' : 'Helper') + ' amount must be a number of 0 or more'));
     }
   }
+  // Optional, so a page still open from before this setting can save the rates.
+  var perDay = data.van_trips_per_day;
+  var hasPerDay = perDay !== undefined && perDay !== '';
+  if (hasPerDay && !(Number.isInteger(Number(perDay)) && Number(perDay) >= 1)) return callback(new Error('Van trips per day must be a whole number of 1 or more'));
   var QRY_TO_EXEC = `INSERT INTO app_settings (setting_key, setting_value, updated_by, updated_userid, u_ts)
-    VALUES ('driver_duty_rate', ?, ?, ?, ?), ('helper_duty_rate', ?, ?, ?, ?)
+    VALUES ('driver_duty_rate', ?, ?, ?, ?), ('helper_duty_rate', ?, ?, ?, ?)${hasPerDay ? ", ('van_trips_per_day', ?, ?, ?, ?)" : ''}
     ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_by = VALUES(updated_by),
       updated_userid = VALUES(updated_userid), u_ts = VALUES(u_ts)`;
   var who = [data.usrnm || null, data.userid || null, date];
-  var params = [String(Number(data.driver_duty_rate))].concat(who, [String(Number(data.helper_duty_rate))], who);
+  var params = [String(Number(data.driver_duty_rate))].concat(who, [String(Number(data.helper_duty_rate))], who, hasPerDay ? [String(Number(perDay))].concat(who) : []);
   sqldb.query(QRY_TO_EXEC, params, function (err, results) {
     callback(err, results);
   });
@@ -7248,35 +7255,47 @@ exports.savedutyratesMdl = function (data, callback) {
 // edited register name shows up as edited. Names are the Aadhaar names:
 // driver_register.nickname (driver_name is the DL name), helper_name for helpers.
 // One row per (trip, person, role); opting drivers (no register id) are left out.
+// A bus trip with only one driver - the same driver in both slots, or the
+// other slot left empty - was driven alone, so it counts for them as Driver 1
+// AND Driver 2: two duties. An Opting Driver in the other slot is a second
+// person, so that trip stays one duty. Halts and van trips (a van has a single
+// driver seat) count once.
 function salaryDutyRows(data) {
   var from = String(data.fromdate || '').slice(0, 10);
   var to = String(data.todate || '').slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return null;
   var role = String(data.role || '').toLowerCase();
-  var part = function (personType, roleName, col) {
+  var part = function (personType, roleName, col, extraWhere) {
     return `SELECT '${personType}' AS person_type, t.${col} AS person_id, '${roleName}' AS role, t.id AS trip_id,
         (COALESCE(t.trip_run_status, '') = 'Halt') AS halt,
+        (COALESCE(t.vehicle_type, '') = 'van') AS van,
         -- Pay period key: the month the period ends in (21st..20th).
         DATE_FORMAT(CASE WHEN DAY(t.trip_date) >= 21 THEN DATE_ADD(DATE(t.trip_date), INTERVAL 1 MONTH) ELSE DATE(t.trip_date) END, '%Y-%m') AS period
       FROM trip_created t
       WHERE t.d_in = 0 AND t.admin_status = 1
         AND t.trip_date BETWEEN ? AND ?
-        AND t.${col} REGEXP '^[0-9]+$'`;
+        AND t.${col} REGEXP '^[0-9]+$'${extraWhere || ''}`;
+  };
+  // The slot holds nobody: no register id, no opting name.
+  var emptySlot = function (n) {
+    return ` AND NOT COALESCE(t.driver${n}_id, '') REGEXP '^[1-9]'
+        AND UPPER(TRIM(COALESCE(t.driver${n}_name, ''))) IN ('', 'NA', 'N/A')
+        AND TRIM(COALESCE(t.opt_driver${n}_name, '')) = ''`;
   };
   var parts = [], params = [];
   if (role === '' || role === 'driver') {
-    parts.push(part('driver', 'driver1', 'driver1_id'), part('driver', 'driver2', 'driver2_id'));
-    params.push(from, to, from, to);
+    parts.push(part('driver', 'driver1', 'driver1_id'), part('driver', 'driver2', 'driver2_id'),
+      part('driver', 'driver2', 'driver1_id', emptySlot(2)), part('driver', 'driver1', 'driver2_id', emptySlot(1)));
+    params.push(from, to, from, to, from, to, from, to);
   }
   if (role === '' || role === 'helper') {
     parts.push(part('helper', 'helper', 'helper_id'));
     params.push(from, to);
   }
-  // One duty per person per trip: a driver entered as both Driver 1 and
-  // Driver 2 on the same trip is counted once (as Driver 1).
+  // One row per person, trip and slot; halts and van trips collapse to one row.
   var sql = parts.length ? `SELECT u.person_type, u.person_id, MIN(u.role) AS role, u.trip_id, MAX(u.halt) AS halt, MIN(u.period) AS period
     FROM (${parts.join(' UNION ALL ')}) u
-    GROUP BY u.person_type, u.person_id, u.trip_id` : null;
+    GROUP BY u.person_type, u.person_id, u.trip_id, CASE WHEN u.halt = 1 OR u.van = 1 THEN '' ELSE u.role END` : null;
   return { sql: sql, params: params };
 }
 
@@ -7293,6 +7312,7 @@ exports.getsalaryreportMdl = function (data, callback) {
       SUM(x.role = 'driver1' AND x.halt = 0) AS driver1_count,
       SUM(x.role = 'driver2' AND x.halt = 0) AS driver2_count,
       SUM(x.halt = 0) AS totalduties,
+      COUNT(DISTINCT x.trip_id) AS trips,
       SUM(x.halt = 1) AS halts
     FROM (${src.sql}) x
     LEFT JOIN driver_register d ON x.person_type = 'driver' AND d.id = x.person_id
@@ -7318,6 +7338,8 @@ exports.getsalaryreportMdl = function (data, callback) {
           driver1_count: Number(r.driver1_count) || 0,
           driver2_count: Number(r.driver2_count) || 0,
           totalduties: duties,
+          // Trips actually run or halted; a trip driven alone is one trip, two duties.
+          trips: Number(r.trips) || 0,
           halts: Number(r.halts) || 0,
           rate: rate,
           amount: duties * rate,
@@ -7329,27 +7351,29 @@ exports.getsalaryreportMdl = function (data, callback) {
 };
 
 // The trips behind one person's salary-sheet counts for a period: the same
-// approved-only, one-duty-per-trip rows the sheet adds up, with each trip's
-// details. Halt trips are listed too (counted as halts, not duties).
+// approved-only rows the sheet adds up, one line per trip (a trip driven alone
+// says "Driver 1 & Driver 2" and 2 duties), with each trip's details. Halt trips are listed too (counted as halts, not duties).
 exports.getsalarypersondutiesMdl = function (data, callback) {
   var type = String(data.person_type || '');
   if (type !== 'driver' && type !== 'helper') return callback(new Error('person_type must be driver or helper'));
   if (!/^[0-9]+$/.test(String(data.person_id || ''))) return callback(new Error('person_id is required'));
   var src = salaryDutyRows({ fromdate: data.fromdate, todate: data.todate, role: type });
   if (!src) return callback(new Error('fromdate and todate are required'));
-  var QRY_TO_EXEC = `SELECT x.role, x.halt, t.id, t.c_number, t.trip_date, t.service_no, t.trip_for, t.bus_no,
+  var QRY_TO_EXEC = `SELECT GROUP_CONCAT(x.role ORDER BY x.role) AS role, MAX(x.halt) AS halt, SUM(x.halt = 0) AS duties, t.id, t.c_number, t.trip_date, t.service_no, t.trip_for, t.bus_no,
       t.vehicle_type, COALESCE(NULLIF(t.trip_run_status, ''), 'Running') AS trip_run_status, t.up_down,
       t.driver1_name, t.driver2_name, t.helper_name, t.admin_status_by_name, t.status_date
     FROM (${src.sql}) x
     JOIN trip_created t ON t.id = x.trip_id
     WHERE x.person_type = ? AND x.person_id = ?
+    GROUP BY t.id
     ORDER BY t.trip_date, t.c_number`;
   sqldb.query(QRY_TO_EXEC, src.params.concat([type, String(data.person_id)]), function (err, rows) {
     if (err) return callback(err);
     callback(null, (rows || []).map(function (r) {
       return Object.assign({}, r, {
         halt: Number(r.halt) === 1,
-        role: r.role === 'driver1' ? 'Driver 1' : r.role === 'driver2' ? 'Driver 2' : 'Helper',
+        duties: Number(r.duties) || 0,
+        role: r.role === 'driver1,driver2' ? 'Driver 1 & Driver 2' : r.role === 'driver1' ? 'Driver 1' : r.role === 'driver2' ? 'Driver 2' : 'Helper',
       });
     }));
   });
@@ -7357,6 +7381,7 @@ exports.getsalarypersondutiesMdl = function (data, callback) {
 
 // Month-wise salary summary: one row per pay period in the range (keyed by the
 // month it ends in), same approved-only, trip-date rules as the salary sheet.
+// Van drivers (VD) are on a monthly salary and are left out of it.
 exports.getsalarymonthlyMdl = function (data, callback) {
   var src = salaryDutyRows(data);
   if (!src) return callback(new Error('fromdate and todate are required'));
@@ -7370,6 +7395,8 @@ exports.getsalarymonthlyMdl = function (data, callback) {
       SUM(x.person_type = 'helper' AND x.halt = 0) AS helper_duties,
       SUM(x.halt = 1) AS halts
     FROM (${src.sql}) x
+    LEFT JOIN driver_register d ON x.person_type = 'driver' AND d.id = x.person_id
+    WHERE d.id IS NULL OR NOT CONCAT_WS(' ', d.nickname, d.driver_name) REGEXP '(^|[^A-Za-z])[Vv][Dd]([^A-Za-z]|$)'
     GROUP BY x.period
     ORDER BY x.period DESC`;
 
