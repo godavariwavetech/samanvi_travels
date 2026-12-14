@@ -12,7 +12,7 @@ import { formatAmount, todayISO } from '@/lib/utils'
 // tick salaries, fill the Debit (Salaries) and Credit (bank or any ledger) panels - the same
 // ones as Fuel and Laundry, several ledgers a side - and press Generate. Only
 // then is one Payment voucher made for everything ticked, and its S serial number
-// shows in the Voucher column of each of them; it waits in Voucher Approvals.
+// shows in the Voucher column of each of them; it is reviewed on the Generated Vouchers tab.
 
 /** A salary that can still be generated: not paid and no live voucher. */
 export const canPost = (r: any) => r.status !== 'Paid' && (r.voucher_status === null || r.voucher_status === undefined)
@@ -63,7 +63,7 @@ export function SalaryPostBar({ picked, onDone }: { picked: any[]; onDone: () =>
     mutationFn: () => payrollService.postSalaries({ ids: ready.map((r) => r.id), debit: toLines(debits), credit: toLines(credits), payment_date: date }),
     onSuccess: (res) => {
       if (res?.status !== 200) { toast.error(res?.message || 'Failed to generate'); return }
-      toast.success(`${res.message}. It is waiting in Voucher Approvals.`)
+      toast.success(`${res.message}. Approve it here in Generated Vouchers.`)
       qc.invalidateQueries({ queryKey: ['salary-generated'] })
       setDebits([salaries ? { ledger: salaries, amount: '', auto: true } : emptyLedgerLine()])
       setCredits([emptyLedgerLine()])
@@ -105,7 +105,7 @@ export function SalaryPostBar({ picked, onDone }: { picked: any[]; onDone: () =>
         </Button>
       </div>
       <p className="text-xs text-slate-500 mb-3">
-        Tick the salaries below, fill the Debit and Credit accounts (Add Row to use more than one) and press Generate. All ticked salaries go into one Payment voucher, and its serial number then shows in their Voucher column. The voucher waits in Voucher Approvals.
+        Tick the salaries below, fill the Debit and Credit accounts (Add Row to use more than one) and press Generate. All ticked salaries go into one Payment voucher, and its serial number then shows in their Voucher column. View and approve it on the Generated Vouchers tab.
       </p>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <LedgerLines side="debit" rows={debits} ledgers={ledgers} otherRows={credits} remaining={total - debitSum} onChange={setDebits} onReload={() => refetch()} reloading={isFetching} />

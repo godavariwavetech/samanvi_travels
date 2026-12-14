@@ -6,8 +6,8 @@
 // the rows are ticked, a Debit ledger (Salaries) and a Credit ledger (the bank)
 // are picked, and Generate (postMdl) makes ONE Payment voucher for everything
 // ticked, numbered S<YYMMDD><NNN> after the payment date. Every salary in it
-// carries that number as its Salary Ref. The voucher waits in Voucher Approvals
-// like any other. Rows from
+// carries that number as its Salary Ref. The voucher is reviewed on the
+// Generated Vouchers tab of the salary pages, not on Voucher Approvals. Rows from
 // before this step existed carry a number nobody generated here: it is hidden
 // (hideOldNumber), and Generate gives them a new one, keeping the old in
 // prev_c_number. A row
@@ -234,6 +234,8 @@ exports.listMdl = function (data, callback) {
         var countsChanged = liveDuties !== Number(r.duties) || liveHalts !== Number(r.halts) || liveAmount !== money(r.duty_amount);
         var liveTrips = lv ? Number(lv.trips) || 0 : 0;
         if (r.pay_type === 'monthly' && liveTrips !== Number(r.trips)) countsChanged = true;
+        // Its voucher was deleted: not generated any more.
+        if (r.c_number && r.status !== 'Paid' && r.voucher_status == null) { r.c_number = ''; r.status = 'Pending'; }
         return Object.assign({}, r, {
           live_trips: liveTrips,
           live_present: lv && r.pay_type === 'monthly' ? Number(lv.present_days) || 0 : null,
@@ -349,9 +351,12 @@ exports.postMdl = function (auth, data, callback) {
         conn.query("SELECT c_number FROM mainvoucher_t WHERE c_number IN (?) AND d_in = 0 LIMIT 1", [held.length ? held : ['-']], function (vErr, vs) {
           if (vErr) return done(vErr);
           if (vs.length) return done(refuse(vs[0].c_number + ' is already generated', 409));
-          refnum.nextRefNumber(conn, 'salary_generated', 'S', date, function (nErr, minted) {
-            if (nErr) return done(nErr);
-            number = minted; count = rows.length;
+          // Past the highest number on both tables: a deleted voucher's number is only left on mainvoucher_t.
+          refnum.nextRefNumber(conn, 'salary_generated', 'S', date, function (nErr, a) {
+           if (nErr) return done(nErr);
+           refnum.nextRefNumber(conn, 'mainvoucher_t', 'S', date, function (mErr, b) {
+            if (mErr) return done(mErr);
+            number = Number(a.slice(1)) > Number(b.slice(1)) ? a : b; count = rows.length;
             var iTs = nowIST();
             var head = { description: voucherText(rows), name: rows.length === 1 ? rows[0].name || '' : '', valueDate: '', vehicleNo: '', creditanddebitamount: String(due / 100),
               i_ts: iTs, vouchertype: 'Payment', voucher_type_id: typeId, voucherdate: date, status: 0, d_in: 0, c_id: 0, c_number: number, entry_by: user.name, user_id: user.id };
@@ -369,6 +374,7 @@ exports.postMdl = function (auth, data, callback) {
                 debits.map(function (x) { return line(x, 'Debit Account'); }).concat(credits.map(function (x) { return line(x, 'Credit Account'); }),
                   [number, debits[0].ledger.id, names(debits), credits[0].ledger.id, names(credits), date, user.name, ids, number, String(user.id), user.name, iTs]), done);
             });
+           });
           });
         });
       });
@@ -378,6 +384,51 @@ exports.postMdl = function (auth, data, callback) {
     if (err && err.refuse) return callback(null, { status: err.refuse, message: err.message });
     if (err) return callback(err);
     callback(null, { status: 200, message: count + ' salar' + (count === 1 ? 'y' : 'ies') + ' generated in one voucher ' + number, number: number });
+  });
+};
+
+// Generated Vouchers tab: each voucher with its ledger lines and salaries.
+exports.vouchersMdl = function (data, callback) {
+  var payType = data.pay_type === 'monthly' ? 'monthly' : 'duty';
+  sqldb.query("SELECT id, name, person_type, is_van, period, duty_amount, arrears, advances, final_amount, status, c_number FROM salary_generated WHERE d_in = 0 AND pay_type = ? AND posted_at IS NOT NULL AND c_number <> '' ORDER BY name, id", [payType], function (err, salaries) {
+    if (err) return callback(err);
+    var nos = Array.from(new Set(salaries.map(function (s) { return s.c_number; })));
+    if (!nos.length) return callback(null, []);
+    sqldb.query("SELECT id, c_number, voucherdate, status, creditanddebitamount, description, entry_by, i_ts, admin_status_by_name, admin_status_by_date, rejection_reason FROM mainvoucher_t WHERE source_type = 'salary' AND d_in = 0 AND c_number IN (?) ORDER BY id DESC; SELECT c_number, account_type, amount, ledger_id, expensives FROM mainvoucher_subt WHERE d_in = 0 AND c_number IN (?) ORDER BY id", [nos, nos], function (vErr, res) {
+      if (vErr) return callback(vErr);
+      callback(null, res[0].map(function (v) {
+        var mine = function (r) { return r.c_number === v.c_number; };
+        return Object.assign({}, v, { lines: res[1].filter(mine), salaries: salaries.filter(mine) });
+      }));
+    });
+  });
+};
+
+// Delete a voucher that is not approved: its salaries go back to Salary
+// Payments without a number, ready to be generated again.
+exports.deleteVoucherMdl = function (auth, data, callback) {
+  var no = String(data.c_number || ''), count = 0;
+  var refuse = function (message, status) { var e = new Error(message); e.refuse = status; return e; };
+  userName(auth, function (uErr, user) {
+    if (uErr) return callback(uErr);
+    inTransaction(function (conn, done) {
+      conn.query("SELECT id, status FROM mainvoucher_t WHERE c_number = ? AND source_type = 'salary' AND d_in = 0 FOR UPDATE; SELECT id, name, status FROM salary_generated WHERE c_number = ? AND d_in = 0 FOR UPDATE", [no, no], function (err, res) {
+        if (err) return done(err);
+        var v = res[0][0], paid = res[1].filter(function (r) { return r.status === 'Paid'; })[0];
+        if (!v) return done(refuse('Voucher not found', 404));
+        if (Number(v.status) === 1) return done(refuse(no + ' is approved. Reopen it before deleting', 409));
+        if (paid) return done(refuse(paid.name + "'s salary in " + no + ' is already paid, so the voucher cannot be deleted', 409));
+        count = res[1].length;
+        conn.query("UPDATE mainvoucher_t SET d_in = 1, deleted_by_id = ?, deleted_by_name = ?, deleted_by_date = ? WHERE id = ?; UPDATE mainvoucher_subt SET d_in = 1 WHERE c_number = ? AND d_in = 0; " +
+          "UPDATE salary_generated SET prev_c_number = c_number, c_number = '', status = 'Pending', debit_ledger_id = NULL, debit_ledger_name = NULL, credit_ledger_id = NULL, credit_ledger_name = NULL, payment_date = NULL, posted_by_name = NULL, posted_at = NULL WHERE c_number = ? AND d_in = 0; " +
+          "INSERT INTO mainvoucher_audit (c_number, action, action_by_id, action_by_name, action_at, changes_note) VALUES (?, 'deleted', ?, ?, ?, '')",
+          [user.id, user.name, nowIST(), v.id, no, no, no, String(user.id), user.name, nowIST()], done);
+      });
+    }, function (err) {
+      if (err && err.refuse) return callback(null, { status: err.refuse, message: err.message });
+      if (err) return callback(err);
+      callback(null, { status: 200, message: no + ' deleted. ' + count + ' salar' + (count === 1 ? 'y is' : 'ies are') + ' back in Salary Payments' });
+    });
   });
 };
 
@@ -492,7 +543,7 @@ exports.updateMdl = function (auth, data, callback) {
       };
       voucherOf(sqldb, row, function (vErr, v) {
       if (vErr) return callback(vErr);
-      if (v && Number(v.status) === 1) return callback(null, { status: 409, message: 'The voucher of ' + row.c_number + ' is approved. Reopen it in Voucher Approvals before changing this salary' });
+      if (v && Number(v.status) === 1) return callback(null, { status: 409, message: 'The voucher of ' + row.c_number + ' is approved. Reopen it in Generated Vouchers before changing this salary' });
       voucher = v;
       if (!data.refresh) return save(null);
       liveSheet(row.period, row.pay_type, function (lErr, map) {
@@ -517,7 +568,7 @@ exports.deleteMdl = function (auth, data, callback) {
       if (row.status === 'Paid') return callback(null, { status: 409, message: refOf(row) + ' is already paid and cannot be deleted' });
       voucherOf(sqldb, row, function (vErr, v) {
         if (vErr) return callback(vErr);
-        if (v && Number(v.status) === 1) return callback(null, { status: 409, message: 'The voucher of ' + row.c_number + ' is approved. Reopen it in Voucher Approvals before deleting this salary' });
+        if (v && Number(v.status) === 1) return callback(null, { status: 409, message: 'The voucher of ' + row.c_number + ' is approved. Reopen it in Generated Vouchers before deleting this salary' });
         var sql = 'UPDATE salary_generated SET d_in = 1, deleted_by_name = ?, deleted_at = NOW() WHERE id = ?', params = [user.name, id];
         inTransaction(function (conn, done) {
           conn.query(sql, params, function (qErr) {

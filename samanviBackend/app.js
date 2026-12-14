@@ -228,7 +228,7 @@ sqldb_init.query(`
     if (err) console.error('Failed to create mainvoucher_audit table:', err.message);
     else console.log('mainvoucher_audit table ready');
     // Deleting a voucher is recorded in its history too.
-    sqldb_init.query("ALTER TABLE mainvoucher_audit MODIFY action ENUM('created','edited','approved','rejected','deleted') NOT NULL", function (aErr) {
+    sqldb_init.query("ALTER TABLE mainvoucher_audit MODIFY action ENUM('created','edited','approved','rejected','deleted','reopened') NOT NULL", function (aErr) {
         if (aErr) console.error('mainvoucher_audit action list:', aErr.message);
     });
 });

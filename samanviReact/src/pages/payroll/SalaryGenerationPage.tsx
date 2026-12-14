@@ -11,6 +11,7 @@ import { formatDate, formatDateTime } from '@/lib/utils'
 
 import { periodEnding, recentPeriods } from '@/lib/payPeriod'
 import { SalaryPostBar, canPost, voucherCell } from './SalaryPostBar'
+import { SalaryVouchers, useSalaryVouchers } from './SalaryVouchers'
 import { PersonDutiesModal, type DutiesTarget } from './PersonDutiesModal'
 
 const rupees = (v: unknown) => `₹${Number(v ?? 0).toLocaleString('en-IN')}`
@@ -349,6 +350,7 @@ export default function SalaryGenerationPage() {
     setTab('Salary Sheet')
   }
 
+  const { vouchers, loading: vouchersLoading } = useSalaryVouchers('duty')
   const [postPicked, setPostPicked] = useState<any[]>([])
   // The ticked payments as they stand now (an edit after ticking included).
   const postRows = shownGenerated.filter((r) => postPicked.some((p) => p.id === r.id))
@@ -519,10 +521,10 @@ export default function SalaryGenerationPage() {
       </GlassCard>
 
       <TopNavTabs
-        tabs={['Salary Sheet', 'Salary Payments', 'Changed After Generation', 'Crew Changes', 'Month-wise Report']}
+        tabs={['Salary Sheet', 'Salary Payments', 'Generated Vouchers', 'Changed After Generation', 'Crew Changes', 'Month-wise Report']}
         activeTab={tab}
         onChange={setTab}
-        counts={{ 'Salary Sheet': list.length, 'Salary Payments': shownGenerated.length, 'Changed After Generation': attention.length, 'Crew Changes': changes.length, 'Month-wise Report': months.length }}
+        counts={{ 'Salary Sheet': list.length, 'Salary Payments': shownGenerated.length, 'Generated Vouchers': vouchers.length, 'Changed After Generation': attention.length, 'Crew Changes': changes.length, 'Month-wise Report': months.length }}
       />
 
       {tab === 'Salary Sheet' && (<>
@@ -625,7 +627,7 @@ export default function SalaryGenerationPage() {
         data={shownGenerated}
         loading={genLoading}
         actions={['edit', 'approve', 'delete']}
-        tableTop={<SalaryPostBar picked={postRows} onDone={() => setPostPicked([])} />}
+        tableTop={<SalaryPostBar picked={postRows} onDone={() => { setPostPicked([]); setTab('Generated Vouchers') }} />}
         selectable
         rowKey={(r: any) => `${r.id}|${r.status}|${r.voucher_label}`}
         onSelectionChange={(sel) => setPostPicked(sel.filter(canPost))}
@@ -654,6 +656,8 @@ export default function SalaryGenerationPage() {
       />
 
       </>)}
+
+      {tab === 'Generated Vouchers' && <SalaryVouchers payType="duty" periodLabel={periodLabel} vouchers={vouchers} loading={vouchersLoading} />}
 
       {tab === 'Changed After Generation' && (<>
       <div className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${attention.length ? 'border-red-300 bg-red-50 text-red-900' : 'border-emerald-300 bg-emerald-50 text-emerald-900'}`}>

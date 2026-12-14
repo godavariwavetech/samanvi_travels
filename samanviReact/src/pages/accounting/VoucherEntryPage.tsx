@@ -525,7 +525,7 @@ export default function VoucherEntryPage() {
   const ledgerList: Ledger[] = ledgersRes?.data ?? []
   const voucherTypeList: any[] = voucherTypesRes?.data ?? []
   const busList = (busesRes?.data ?? []).map((b: any) => ({ label: b.bus_no, value: b.bus_no }))
-  const recentVouchers: any[] = (recentVouchersRes?.data ?? []).slice(0, 5)
+  const recentVouchers: any[] = (recentVouchersRes?.data ?? []).filter((v: any) => v.source_type !== 'salary').slice(0, 5)
   const allStaff = (employeesRes?.data ?? []).flat().map((s: any) => ({
     id: s.staff_id,
     type: s.type as string,

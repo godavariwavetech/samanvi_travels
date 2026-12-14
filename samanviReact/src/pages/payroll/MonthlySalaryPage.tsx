@@ -8,6 +8,7 @@ import { GlassCard, Button, Select, Label, Input, DataTable, Badge, PageHeader, 
 import type { Column } from '@/components/shared'
 import { payrollService } from '@/services/payroll.service'
 import { SalaryPostBar, canPost, voucherCell } from './SalaryPostBar'
+import { SalaryVouchers, useSalaryVouchers } from './SalaryVouchers'
 import { calendarMonth, recentMonths } from '@/lib/payPeriod'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
@@ -30,7 +31,7 @@ const slNo: Column = { label: 'Sl No', key: '_idx', align: 'center', render: (_v
 
 interface Inputs { arrears: string; advances: string; remarks: string }
 const blank: Inputs = { arrears: '', advances: '', remarks: '' }
-const SHEET = 'Monthly Sheet', PAYMENTS = 'Salary Payments'
+const SHEET = 'Monthly Sheet', PAYMENTS = 'Salary Payments', VOUCHERS = 'Generated Vouchers'
 
 // Trips done against the trips the present days ask for.
 const tripsCell = (trips: unknown, target: unknown) => target === null || target === undefined ? dash : (
@@ -146,6 +147,7 @@ export default function MonthlySalaryPage() {
     setSalaryEdits((prev) => { const next = { ...prev }; delete next[key]; return next })
   }
 
+  const { vouchers, loading: vouchersLoading } = useSalaryVouchers('monthly')
   const [postPicked, setPostPicked] = useState<any[]>([])
   // The ticked payments as they stand now (an edit after ticking included).
   const postRows = payments.filter((r) => postPicked.some((p) => p.id === r.id))
@@ -352,7 +354,7 @@ export default function MonthlySalaryPage() {
         </p>
       </GlassCard>
 
-      <TopNavTabs tabs={[SHEET, PAYMENTS]} activeTab={tab} onChange={setTab} counts={{ [SHEET]: rows.length, [PAYMENTS]: payments.length }} />
+      <TopNavTabs tabs={[SHEET, PAYMENTS, VOUCHERS]} activeTab={tab} onChange={setTab} counts={{ [SHEET]: rows.length, [PAYMENTS]: payments.length, [VOUCHERS]: vouchers.length }} />
 
       {tab === SHEET && (<>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -390,7 +392,7 @@ export default function MonthlySalaryPage() {
 
       {tab === PAYMENTS && (
         <DataTable
-          tableTop={<SalaryPostBar picked={postRows} onDone={() => setPostPicked([])} />}
+          tableTop={<SalaryPostBar picked={postRows} onDone={() => { setPostPicked([]); setTab(VOUCHERS) }} />}
           selectable rowKey={(r: any) => `${r.id}|${r.status}|${r.voucher_label}`} onSelectionChange={(sel) => setPostPicked(sel.filter(canPost))}
           title={`Salary Payments: ${monthLabel(month)}`}
           columns={payColumns} data={payments} loading={genLoading}
@@ -405,6 +407,8 @@ export default function MonthlySalaryPage() {
           footer={totals} paginated pageSize={50} icon={<FileCheck2 className="w-5 h-5 text-blue-500" />}
         />
       )}
+
+      {tab === VOUCHERS && <SalaryVouchers payType="monthly" periodLabel={monthLabel} vouchers={vouchers} loading={vouchersLoading} />}
 
       {daysFor && <DaysModal row={daysFor} month={month} onClose={() => setDaysFor(null)} />}
 

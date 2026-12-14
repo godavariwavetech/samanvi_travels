@@ -1,4 +1,4 @@
-import { Clock, BookOpen, Pencil, CheckCircle, XCircle, AlertCircle, Trash2 } from 'lucide-react'
+import { Clock, BookOpen, Pencil, CheckCircle, XCircle, AlertCircle, Trash2, RotateCcw } from 'lucide-react'
 
 export interface HistoryEntry {
   action: string
@@ -95,6 +95,7 @@ export default function ActivityHistory({ data, initialCreator, initialDate }: A
             approved: { dot: 'from-emerald-400 to-emerald-600', bar: 'bg-emerald-600', badge: 'bg-emerald-100 text-emerald-700 border-emerald-200', label: 'Approved', Icon: CheckCircle },
             rejected: { dot: 'from-red-400 to-red-600',         bar: 'bg-red-600',     badge: 'bg-red-100 text-red-700 border-red-200',             label: 'Rejected', Icon: XCircle },
             deleted:  { dot: 'from-slate-500 to-slate-700',     bar: 'bg-slate-700',   badge: 'bg-slate-200 text-slate-700 border-slate-300',       label: 'Deleted',  Icon: Trash2 },
+            reopened: { dot: 'from-orange-400 to-orange-600',   bar: 'bg-orange-500',  badge: 'bg-orange-100 text-orange-700 border-orange-200',    label: 'Reopened', Icon: RotateCcw },
           }
           const c = cfg[entry.action] ?? {
             dot: 'from-slate-400 to-slate-500', bar: 'bg-slate-500',
