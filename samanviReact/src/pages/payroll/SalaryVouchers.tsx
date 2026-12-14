@@ -84,6 +84,15 @@ export function SalaryVouchers({ payType, periodLabel, vouchers, loading }: {
     else setViewNo(null)
     refresh()
   }
+  const markPaid = async (s: any) => {
+    if (busy || !window.confirm(`Mark ${s.name}'s salary (₹${formatAmount(s.final_amount)}) as paid? A paid salary cannot be changed.`)) return
+    setBusy(true)
+    const res = await payrollService.updateGeneratedSalary({ id: s.id, action: 'pay' }).catch(() => null)
+    setBusy(false)
+    if (res?.status !== 200) { toast.error(res?.message || 'Failed to update'); return }
+    toast.success(res.message)
+    refresh()
+  }
   const remove = (r: any) => askDelete(`Voucher ${r.c_number}: its ${r.employees} salar${r.employees === 1 ? 'y goes' : 'ies go'} back to Salary Payments`, async () => {
     const res = await payrollService.deleteSalaryVoucher({ c_number: r.c_number }).catch(() => null)
     if (res?.status !== 200) { toast.error(res?.message || 'Failed to delete'); return }
@@ -153,7 +162,9 @@ export function SalaryVouchers({ payType, periodLabel, vouchers, loading }: {
                       <td className="px-4 py-2 capitalize">{Number(s.is_van) === 1 ? 'Van driver' : s.person_type}</td>
                       <td className="px-4 py-2 text-right">₹{formatAmount(s.duty_amount)}</td><td className="px-4 py-2 text-right">₹{formatAmount(s.arrears)}</td>
                       <td className="px-4 py-2 text-right">₹{formatAmount(s.advances)}</td><td className="px-4 py-2 text-right font-bold">₹{formatAmount(s.final_amount)}</td>
-                      <td className="px-4 py-2"><Badge variant={s.status === 'Paid' ? 'success' : 'warning'}>{s.status === 'Paid' ? 'Paid' : 'Not paid'}</Badge></td>
+                      <td className="px-4 py-2"><Badge variant={s.status === 'Paid' ? 'success' : 'warning'}>{s.status === 'Paid' ? 'Paid' : 'Not paid'}</Badge>
+                        {s.status !== 'Paid' && canApprove && <button type="button" disabled={busy} onClick={() => markPaid(s)} className="ml-2 text-xs font-semibold text-blue-700 underline disabled:opacity-50">Mark paid</button>}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

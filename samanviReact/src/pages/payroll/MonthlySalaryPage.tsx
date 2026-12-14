@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { GlassCard, Button, Select, Label, Input, DataTable, Badge, PageHeader, FormModal, useEditReason, TopNavTabs } from '@/components/shared'
 import type { Column } from '@/components/shared'
 import { payrollService } from '@/services/payroll.service'
-import { SalaryPostBar, canPost, voucherCell } from './SalaryPostBar'
+import { GeneratedSwitch, SalaryPostBar, canPost, voucherCell } from './SalaryPostBar'
 import { SalaryVouchers, useSalaryVouchers } from './SalaryVouchers'
 import { calendarMonth, recentMonths } from '@/lib/payPeriod'
 import { formatDate, formatDateTime } from '@/lib/utils'
@@ -150,7 +150,10 @@ export default function MonthlySalaryPage() {
   const { vouchers, loading: vouchersLoading } = useSalaryVouchers('monthly')
   const [postPicked, setPostPicked] = useState<any[]>([])
   // The ticked payments as they stand now (an edit after ticking included).
-  const postRows = payments.filter((r) => postPicked.some((p) => p.id === r.id))
+  const [showDone, setShowDone] = useState(false)
+  const toPost = payments.filter(canPost)
+  const paymentRows = showDone ? payments.filter((r) => !canPost(r)) : toPost
+  const postRows = toPost.filter((r) => postPicked.some((p) => p.id === r.id))
 
   const lock = useRef(false)
   const { mutate: generate, isPending: generating } = useMutation({
@@ -325,7 +328,7 @@ export default function MonthlySalaryPage() {
           <Bell className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
           <div>
             <strong>{changed.length} generated salar{changed.length === 1 ? 'y has' : 'ies have'} changed since generation</strong>
-            {' '}({Array.from(new Set(changed.map((r) => monthLabel(r.period)))).join(', ')}): attendance, trips or the monthly salary was edited. See the {PAYMENTS} tab of that month.
+            {' '}({Array.from(new Set(changed.map((r) => monthLabel(r.period)))).join(', ')}): attendance, trips or the monthly salary was edited. See the {PAYMENTS} tab of that month (Show: Already generated).
           </div>
         </div>
       )}
@@ -354,7 +357,7 @@ export default function MonthlySalaryPage() {
         </p>
       </GlassCard>
 
-      <TopNavTabs tabs={[SHEET, PAYMENTS, VOUCHERS]} activeTab={tab} onChange={setTab} counts={{ [SHEET]: rows.length, [PAYMENTS]: payments.length, [VOUCHERS]: vouchers.length }} />
+      <TopNavTabs tabs={[SHEET, PAYMENTS, VOUCHERS]} activeTab={tab} onChange={setTab} counts={{ [SHEET]: rows.length, [PAYMENTS]: toPost.length, [VOUCHERS]: vouchers.length }} />
 
       {tab === SHEET && (<>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -392,17 +395,18 @@ export default function MonthlySalaryPage() {
 
       {tab === PAYMENTS && (
         <DataTable
-          tableTop={<SalaryPostBar picked={postRows} onDone={() => { setPostPicked([]); setTab(VOUCHERS) }} />}
-          selectable rowKey={(r: any) => `${r.id}|${r.status}|${r.voucher_label}`} onSelectionChange={(sel) => setPostPicked(sel.filter(canPost))}
-          title={`Salary Payments: ${monthLabel(month)}`}
-          columns={payColumns} data={payments} loading={genLoading}
+          key={showDone ? 'done' : 'todo'}
+          tableTop={showDone ? undefined : <SalaryPostBar picked={postRows} onDone={() => { setPostPicked([]); setTab(VOUCHERS) }} />}
+          selectable={!showDone} rowKey={(r: any) => `${r.id}|${r.status}|${r.voucher_label}`} onSelectionChange={(sel) => setPostPicked(sel.filter(canPost))}
+          title={`${showDone ? 'Generated Salaries' : 'Salaries to Generate'}: ${monthLabel(month)}`}
+          columns={payColumns} data={paymentRows} loading={genLoading}
           actions={['edit', 'approve', 'delete']} rowActionAllowed={(a, r: any) => r.status !== 'Paid' && (a !== 'approve' || !!r.c_number)}
           onAction={(action, row: any) => {
             if (action === 'edit') { setEditing(row); setEditForm({ arrears: String(Number(row.arrears) || ''), advances: String(Number(row.advances) || ''), remarks: String(row.remarks ?? '') }) }
             else if (action === 'approve') { if (window.confirm(`Mark ${row.name}'s salary (${row.c_number}, ${rupees(row.final_amount)}) as paid? A paid salary cannot be changed.`)) updateSalary({ id: row.id, action: 'pay' }) }
             else if (action === 'delete') deleteSalary(row)
           }}
-          filterBar={<span className="text-xs text-slate-400">✔ = Mark Paid</span>}
+          filterBar={<GeneratedSwitch value={showDone} onChange={(v) => { setShowDone(v); setPostPicked([]) }} />}
           columnFilters={payFilters} onColumnFilterChange={(k, v) => setPayFilters((prev) => ({ ...prev, [k]: v }))}
           footer={totals} paginated pageSize={50} icon={<FileCheck2 className="w-5 h-5 text-blue-500" />}
         />

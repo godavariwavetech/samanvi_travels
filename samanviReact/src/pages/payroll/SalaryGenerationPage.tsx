@@ -10,7 +10,7 @@ import { payrollService } from '@/services/payroll.service'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
 import { periodEnding, recentPeriods } from '@/lib/payPeriod'
-import { SalaryPostBar, canPost, voucherCell } from './SalaryPostBar'
+import { GeneratedSwitch, SalaryPostBar, canPost, voucherCell } from './SalaryPostBar'
 import { SalaryVouchers, useSalaryVouchers } from './SalaryVouchers'
 import { PersonDutiesModal, type DutiesTarget } from './PersonDutiesModal'
 
@@ -353,7 +353,10 @@ export default function SalaryGenerationPage() {
   const { vouchers, loading: vouchersLoading } = useSalaryVouchers('duty')
   const [postPicked, setPostPicked] = useState<any[]>([])
   // The ticked payments as they stand now (an edit after ticking included).
-  const postRows = shownGenerated.filter((r) => postPicked.some((p) => p.id === r.id))
+  const [showDone, setShowDone] = useState(false)
+  const toGenerate = shownGenerated.filter(canPost)
+  const paymentRows = showDone ? shownGenerated.filter((r) => !canPost(r)) : toGenerate
+  const postRows = toGenerate.filter((r) => postPicked.some((p) => p.id === r.id))
   const refreshGenerated = () => qc.invalidateQueries({ queryKey: ['salary-generated'] })
 
   // Generate the ticked employees: one S-numbered salary each.
@@ -524,7 +527,7 @@ export default function SalaryGenerationPage() {
         tabs={['Salary Sheet', 'Salary Payments', 'Generated Vouchers', 'Changed After Generation', 'Crew Changes', 'Month-wise Report']}
         activeTab={tab}
         onChange={setTab}
-        counts={{ 'Salary Sheet': list.length, 'Salary Payments': shownGenerated.length, 'Generated Vouchers': vouchers.length, 'Changed After Generation': attention.length, 'Crew Changes': changes.length, 'Month-wise Report': months.length }}
+        counts={{ 'Salary Sheet': list.length, 'Salary Payments': toGenerate.length, 'Generated Vouchers': vouchers.length, 'Changed After Generation': attention.length, 'Crew Changes': changes.length, 'Month-wise Report': months.length }}
       />
 
       {tab === 'Salary Sheet' && (<>
@@ -622,13 +625,14 @@ export default function SalaryGenerationPage() {
       })()}
       {/* Ticked rows get their S serial number from the ledger bar over the rows; editable until paid. */}
       <DataTable
-        title={`Salary Payments${genPeriod ? ` — ${periodLabel(genPeriod)}` : ' (all periods)'}`}
+        key={showDone ? 'done' : 'todo'}
+        title={`${showDone ? 'Generated Salaries' : 'Salaries to Generate'}${genPeriod ? ` — ${periodLabel(genPeriod)}` : ' (all periods)'}`}
         columns={genColumns}
-        data={shownGenerated}
+        data={paymentRows}
         loading={genLoading}
         actions={['edit', 'approve', 'delete']}
-        tableTop={<SalaryPostBar picked={postRows} onDone={() => { setPostPicked([]); setTab('Generated Vouchers') }} />}
-        selectable
+        tableTop={showDone ? undefined : <SalaryPostBar picked={postRows} onDone={() => { setPostPicked([]); setTab('Generated Vouchers') }} />}
+        selectable={!showDone}
         rowKey={(r: any) => `${r.id}|${r.status}|${r.voucher_label}`}
         onSelectionChange={(sel) => setPostPicked(sel.filter(canPost))}
         rowActionAllowed={(a, r: any) => r.status !== 'Paid' && (a !== 'approve' || !!r.c_number)}
@@ -638,13 +642,13 @@ export default function SalaryGenerationPage() {
           else if (action === 'delete') deleteSalary(row)
         }}
         filterBar={
-          <div className="flex items-center gap-2 text-sm">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-slate-500 font-medium">Pay Period</span>
             <Select className="h-9 w-64" value={genPeriod} onChange={(e) => setGenPeriod(e.target.value)}>
               <option value="">All periods</option>
               {genPeriods.map((p) => <option key={p} value={p}>{periodLabel(p)}</option>)}
             </Select>
-            <span className="text-xs text-slate-400">✔ = Mark Paid</span>
+            <GeneratedSwitch value={showDone} onChange={(v) => { setShowDone(v); setPostPicked([]) }} />
           </div>
         }
         columnFilters={generatedFilters}

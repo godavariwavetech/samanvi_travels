@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FileCheck2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Badge, Button, Label, DateRangePicker, LedgerLines, emptyLedgerLine, filledLedgerLines, halfFilledLedgerLine, ledgerLinesTotal, syncAutoLedgerLines } from '@/components/shared'
+import { Badge, Button, Select, Label, DateRangePicker, LedgerLines, emptyLedgerLine, filledLedgerLines, halfFilledLedgerLine, ledgerLinesTotal, syncAutoLedgerLines } from '@/components/shared'
 import type { LedgerLine } from '@/components/shared'
 import { accountingService } from '@/services/accounting.service'
 import { payrollService } from '@/services/payroll.service'
@@ -25,6 +25,21 @@ export const voucherCell = (v: unknown) => {
     <div className="space-y-1">
       <div className="font-mono font-bold text-blue-700">{no}</div>
       <Badge variant={state === 'Approved' ? 'success' : state === 'Rejected' ? 'danger' : 'warning'}>{state}</Badge>
+    </div>
+  )
+}
+
+/** Salary Payments lists only what is still to be generated; this shows the
+ *  generated and paid ones instead, to edit them or mark them paid. */
+export function GeneratedSwitch({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="flex items-center gap-2 text-sm">
+      <span className="text-slate-500 font-medium">Show</span>
+      <Select className="h-9 w-56" value={value ? 'done' : 'todo'} onChange={(e) => onChange(e.target.value === 'done')}>
+        <option value="todo">To be generated</option>
+        <option value="done">Already generated</option>
+      </Select>
+      {value && <span className="text-xs text-slate-400">✔ = Mark Paid</span>}
     </div>
   )
 }
