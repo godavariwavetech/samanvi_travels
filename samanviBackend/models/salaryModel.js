@@ -258,19 +258,57 @@ function inTransaction(work, cb) {
   });
 }
 
-// Generate on Salary Payments: ids ticked + debit / credit ledger + payment
-// date. Each salary gets its S number and a Payment voucher under that number
+// Debit / Credit lines as the screen sends them: [{ ledger_id, amount }], kept
+// in paise so splitting them never loses a rupee to rounding.
+var paise = function (v) { return Math.round((Number(v) || 0) * 100); };
+var sumPaise = function (list) { return list.reduce(function (t, l) { return t + l.left; }, 0); };
+function ledgerLines(list) {
+  return (Array.isArray(list) ? list : []).map(function (l) { return { ledger_id: Number(l && l.ledger_id) || 0, left: paise(l && l.amount) }; })
+    .filter(function (l) { return l.ledger_id || l.left; });
+}
+// Take `need` off the lines in order: the first ledger is used up before the
+// next one starts, so a salary is split only where one ledger runs out.
+function takeFrom(lines, need) {
+  var out = [];
+  lines.forEach(function (l) {
+    var take = Math.min(l.left, need);
+    if (take > 0) { l.left -= take; need -= take; out.push({ ledger: l.ledger, paise: take }); }
+  });
+  return out;
+}
+// After an edit, make each side of a salary's voucher add up to the new amount:
+// lines keep what they had, the last one on the side takes the difference.
+function refitVoucher(conn, row, finalAmount, cb) {
+  conn.query('SELECT id, account_type, amount FROM mainvoucher_subt WHERE c_number = ? AND d_in = 0 ORDER BY id FOR UPDATE', [row.c_number], function (err, lines) {
+    if (err) return cb(err);
+    var sql = ['UPDATE mainvoucher_subt SET creditanddebitamount = ? WHERE c_number = ? AND d_in = 0'], params = [String(finalAmount), row.c_number];
+    ['Debit Account', 'Credit Account'].forEach(function (type) {
+      var side = lines.filter(function (l) { return l.account_type === type; }), left = paise(finalAmount);
+      side.forEach(function (l, i) {
+        var amt = i === side.length - 1 ? left : Math.min(paise(l.amount), left);
+        left -= amt;
+        sql.push('UPDATE mainvoucher_subt SET amount = ?, d_in = ? WHERE id = ?');
+        params.push(String(amt / 100), amt > 0 ? 0 : 1, l.id);
+      });
+    });
+    conn.query(sql.join('; '), params, cb);
+  });
+}
+
+// Generate on Salary Payments: ids ticked + Debit and Credit lines (several
+// ledgers a side, each side adding up to the ticked salaries) + payment date. Each salary gets its S number and a Payment voucher under that number
 // (Debit Salaries, Credit bank, for the final amount), pending approval.
 var posting = false;
 exports.postMdl = function (auth, data, callback) {
   var refuse = function (message, status) { var e = new Error(message); e.refuse = status || 400; return e; };
   var ids = Array.from(new Set((Array.isArray(data.ids) ? data.ids : []).map(Number).filter(function (n) { return Number.isSafeInteger(n) && n > 0; })));
-  var debitId = Number(data.debit_ledger_id), creditId = Number(data.credit_ledger_id);
+  var debits = ledgerLines(data.debit), credits = ledgerLines(data.credit), both = debits.concat(credits);
   var date = String(data.payment_date || '');
   if (!ids.length) return callback(null, { status: 400, message: 'Tick at least one salary' });
-  if (!debitId) return callback(null, { status: 400, message: 'Pick the Debit ledger' });
-  if (!creditId) return callback(null, { status: 400, message: 'Pick the Credit ledger (bank)' });
-  if (debitId === creditId) return callback(null, { status: 400, message: 'Debit and Credit ledgers must be different' });
+  if (!debits.length) return callback(null, { status: 400, message: 'Pick the Debit ledger' });
+  if (!credits.length) return callback(null, { status: 400, message: 'Pick the Credit ledger (bank)' });
+  if (both.some(function (l) { return !l.ledger_id || !(l.left > 0); })) return callback(null, { status: 400, message: 'Every Debit / Credit row needs a ledger and an amount' });
+  if (new Set(both.map(function (l) { return l.ledger_id; })).size !== both.length) return callback(null, { status: 400, message: 'The same ledger is picked twice' });
   if (!moment(date, 'YYYY-MM-DD', true).isValid()) return callback(null, { status: 400, message: 'Pick the payment date' });
   if (date > nowIST().slice(0, 10)) return callback(null, { status: 400, message: 'The payment date cannot be in the future' });
   if (posting) return callback(null, { status: 409, message: 'Salaries are being generated right now. Try again in a moment.' });
@@ -279,17 +317,20 @@ exports.postMdl = function (auth, data, callback) {
   inTransaction(function (conn, done) {
     userName(auth, function (uErr, user) {
       if (uErr) return done(uErr);
-      conn.query("SELECT * FROM mainmasterssubchildtwo WHERE id IN (?) AND d_in = 0; SELECT id FROM voucher_type WHERE voucher_type = 'Payment' AND d_in = 0 LIMIT 1; SELECT * FROM salary_generated WHERE id IN (?) AND d_in = 0 ORDER BY name, id FOR UPDATE", [[debitId, creditId], ids], function (err, res) {
+      conn.query("SELECT * FROM mainmasterssubchildtwo WHERE id IN (?) AND d_in = 0; SELECT id FROM voucher_type WHERE voucher_type = 'Payment' AND d_in = 0 LIMIT 1; SELECT * FROM salary_generated WHERE id IN (?) AND d_in = 0 ORDER BY name, id FOR UPDATE", [both.map(function (l) { return l.ledger_id; }), ids], function (err, res) {
         if (err) return done(err);
         var find = function (id) { return res[0].filter(function (l) { return Number(l.id) === id; })[0]; };
-        var debit = find(debitId), credit = find(creditId), typeId = res[1][0] ? res[1][0].id : null, rows = res[2];
-        if (!debit || !credit) return done(refuse('A picked ledger is no longer in the Ledger master'));
-        if (!/bank|cash/i.test([credit.child, credit.subchildtwo].join(' '))) return done(refuse('The Credit ledger must be a bank or cash account'));
+        both.forEach(function (l) { l.ledger = find(l.ledger_id); });
+        var typeId = res[1][0] ? res[1][0].id : null, rows = res[2];
+        if (both.some(function (l) { return !l.ledger; })) return done(refuse('A picked ledger is no longer in the Ledger master'));
+        if (credits.some(function (l) { return !/bank|cash/i.test([l.ledger.child, l.ledger.subchildtwo].join(' ')); })) return done(refuse('The Credit ledgers must be bank or cash accounts'));
         if (rows.length !== ids.length) return done(refuse('Some ticked salaries were deleted. Reload and try again.', 409));
         var paid = rows.filter(function (r) { return r.status === 'Paid'; })[0];
         if (paid) return done(refuse(refOf(paid) + ' is already paid', 409));
         var zero = rows.filter(function (r) { return !(money(r.final_amount) > 0); })[0];
         if (zero) return done(refuse(refOf(zero) + ' has nothing to pay. Untick it or change its amounts.'));
+        var due = rows.reduce(function (t, r) { return t + paise(r.final_amount); }, 0);
+        if (sumPaise(debits) !== due || sumPaise(credits) !== due) return done(refuse('Debit (' + (sumPaise(debits) / 100).toFixed(2) + ') and Credit (' + (sumPaise(credits) / 100).toFixed(2) + ') must both equal the ticked salaries (' + (due / 100).toFixed(2) + ')'));
         var held = rows.map(function (r) { return r.c_number; }).filter(Boolean);
         conn.query("SELECT c_number FROM mainvoucher_t WHERE c_number IN (?) AND d_in = 0 LIMIT 1", [held.length ? held : ['-']], function (vErr, vs) {
           if (vErr) return done(vErr);
@@ -308,13 +349,17 @@ exports.postMdl = function (auth, data, callback) {
                 i_ts: iTs, vouchertype: 'Payment', voucher_type_id: typeId, voucherdate: date, status: 0, d_in: 0, c_id: 0, c_number: r.c_number, entry_by: user.name, user_id: user.id };
               conn.query('INSERT INTO mainvoucher_t SET ?', Object.assign({}, head, { source_type: 'salary' }), function (hErr, h) {
                 if (hErr) return done(hErr);
-                var line = function (l, type) {
-                  return Object.assign({}, head, { lastinsert_id: String(h.insertId), account_type: type, amount: amount, ledger_id: l.id, expensives: l.temple_name,
+                var names = function (list) { return list.map(function (x) { return x.ledger.temple_name; }).join(', ').slice(0, 200); };
+                var dr = takeFrom(debits, paise(r.final_amount)), cr = takeFrom(credits, paise(r.final_amount));
+                var line = function (x, type) {
+                  var l = x.ledger;
+                  return Object.assign({}, head, { lastinsert_id: String(h.insertId), account_type: type, amount: String(x.paise / 100), ledger_id: l.id, expensives: l.temple_name,
                     parent_subgroup_id: l.parent_subgroup_id, parent_subchild_id: l.parent_subchild_id, child: l.child, staticname: l.staticname, district_id: l.district_id,
                     mandal_name: l.mandal_name, mandal_id: l.mandal_id, subchildtwo: l.subchildtwo, subchildtwo_id: l.subchildtwo_id, village_id: l.village_id, parent_grp_level: l.parent_grp_level });
                 };
-                conn.query("INSERT INTO mainvoucher_subt SET ?; INSERT INTO mainvoucher_subt SET ?; UPDATE salary_generated SET c_number = ?, status = 'Generated', debit_ledger_id = ?, debit_ledger_name = ?, credit_ledger_id = ?, credit_ledger_name = ?, payment_date = ?, posted_by_name = ?, posted_at = NOW() WHERE id = ?; INSERT INTO mainvoucher_audit (c_number, action, action_by_id, action_by_name, action_at, changes_note) VALUES (?, 'created', ?, ?, ?, 'Generated from Salary Payments')",
-                  [line(debit, 'Debit Account'), line(credit, 'Credit Account'), r.c_number, debit.id, debit.temple_name, credit.id, credit.temple_name, date, user.name, r.id, r.c_number, String(user.id), user.name, iTs],
+                conn.query(dr.concat(cr).map(function () { return 'INSERT INTO mainvoucher_subt SET ?; '; }).join('') + "UPDATE salary_generated SET c_number = ?, status = 'Generated', debit_ledger_id = ?, debit_ledger_name = ?, credit_ledger_id = ?, credit_ledger_name = ?, payment_date = ?, posted_by_name = ?, posted_at = NOW() WHERE id = ?; INSERT INTO mainvoucher_audit (c_number, action, action_by_id, action_by_name, action_at, changes_note) VALUES (?, 'created', ?, ?, ?, 'Generated from Salary Payments')",
+                  dr.map(function (x) { return line(x, 'Debit Account'); }).concat(cr.map(function (x) { return line(x, 'Credit Account'); }),
+                    [r.c_number, dr[0].ledger.id, names(dr), cr[0].ledger.id, names(cr), date, user.name, r.id, r.c_number, String(user.id), user.name, iTs]),
                   function (lErr) { if (lErr) return done(lErr); next(); });
               });
             })();
@@ -431,10 +476,15 @@ exports.updateMdl = function (auth, data, callback) {
         // A posted salary and its voucher always carry the same amount.
         if (voucher && finalAmount <= 0) return callback(null, { status: 400, message: refOf(row) + ' has a voucher, so its final amount must stay above 0' });
         if (voucher) {
-          sql += "; UPDATE mainvoucher_t SET creditanddebitamount = ?, updatedby_id = ?, updatedby_name = ?, updatedby_date = ? WHERE id = ?; UPDATE mainvoucher_subt SET amount = ?, creditanddebitamount = ? WHERE c_number = ? AND d_in = 0";
-          params.push(String(finalAmount), user.id, user.name, nowIST(), voucher.id, String(finalAmount), String(finalAmount), row.c_number);
+          sql += "; UPDATE mainvoucher_t SET creditanddebitamount = ?, updatedby_id = ?, updatedby_name = ?, updatedby_date = ? WHERE id = ?";
+          params.push(String(finalAmount), user.id, user.name, nowIST(), voucher.id);
         }
-        inTransaction(function (conn, done) { conn.query(sql, params, done); }, function (sErr) {
+        inTransaction(function (conn, done) {
+          conn.query(sql, params, function (qErr) {
+            if (qErr || !voucher) return done(qErr);
+            refitVoucher(conn, row, finalAmount, done);
+          });
+        }, function (sErr) {
           if (sErr) return callback(sErr);
           callback(null, { status: 200, message: refOf(row) + (counts ? (row.pay_type === 'monthly' ? ' refreshed with the latest attendance and trips' : ' refreshed with the latest trips') : ' updated') });
         });
