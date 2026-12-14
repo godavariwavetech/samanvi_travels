@@ -21,7 +21,11 @@ export interface DutiesTarget {
 
 const statusVariant = (s: string) => s === 'Halt' ? 'danger' : s === 'Full Trip' ? 'info' : s === 'Road Service' ? 'purple' : 'success'
 
-const columns: Column[] = [
+// 1 under each slot the trip counts for, so the columns add up to the sheet's
+// Driver 1 and Driver 2 counts (a halt is in neither).
+const slotCount = (v: unknown) => Number(v) ? <span className="font-bold text-blue-700">{String(v)}</span> : <span className="text-slate-300">—</span>
+
+const makeColumns = (isDriver: boolean): Column[] => [
   { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
   { label: 'Trip No', key: 'c_number', filterable: true, render: (v) => <span className="font-mono font-bold text-blue-700">{String(v)}</span> },
   { label: 'Trip Date', key: 'trip_date', filterable: true, render: (v) => formatDate(String(v ?? '')) },
@@ -29,7 +33,10 @@ const columns: Column[] = [
   { label: 'Service For', key: 'trip_for', filterable: true },
   { label: 'Bus / Van', key: 'bus_no', filterable: true, render: (v) => <span className="font-medium">{String(v || '—')}</span> },
   { label: 'Status', key: 'trip_run_status', filterable: true, render: (v) => <Badge variant={statusVariant(String(v))}>{String(v)}</Badge> },
-  { label: 'As', key: 'role', filterable: true },
+  ...(isDriver ? [
+    { label: 'Driver 1', key: 'as_driver1', align: 'center', render: slotCount },
+    { label: 'Driver 2', key: 'as_driver2', align: 'center', render: slotCount },
+  ] as Column[] : [{ label: 'As', key: 'role', filterable: true }]),
   { label: 'Counted As', key: 'counted_as', filterable: true, render: (v) => v === 'Halt'
     ? <span className="font-semibold text-amber-600">Halt</span>
     : <span className="font-semibold text-emerald-700">{String(v)}</span> },
@@ -43,7 +50,12 @@ export function PersonDutiesModal({ target, onClose }: { target: DutiesTarget; o
       fromdate: target.fromdate, todate: target.todate,
     }),
   })
-  const rows: any[] = (res?.data ?? []).map((r: any) => ({ ...r, counted_as: r.halt ? 'Halt' : Number(r.duties) > 1 ? `${r.duties} Duties` : 'Duty' }))
+  const rows: any[] = (res?.data ?? []).map((r: any) => ({
+    ...r,
+    as_driver1: !r.halt && String(r.role).includes('Driver 1') ? 1 : 0,
+    as_driver2: !r.halt && String(r.role).includes('Driver 2') ? 1 : 0,
+    counted_as: r.halt ? 'Halt' : Number(r.duties) > 1 ? `${r.duties} Duties` : 'Duty',
+  }))
   const duties = rows.filter((r) => !r.halt)
   const count = (f: (r: any) => boolean) => duties.filter(f).length
   const chip = (label: string, value: number, cls: string) => (
@@ -77,7 +89,13 @@ export function PersonDutiesModal({ target, onClose }: { target: DutiesTarget; o
             {target.person_type === 'driver' && chip('As Driver 2', count((r) => String(r.role).includes('Driver 2')), 'border-slate-200 bg-slate-50 text-slate-700')}
             {chip('Road Service', count((r) => r.trip_run_status === 'Road Service'), 'border-purple-200 bg-purple-50 text-purple-800')}
           </div>
-          <DataTable columns={columns} data={rows} paginated pageSize={50} />
+          <DataTable columns={makeColumns(target.person_type === 'driver')} data={rows} paginated pageSize={50}
+            footer={(list: any[]) => ({
+              _idx: 'Total',
+              as_driver1: list.reduce((n, r) => n + r.as_driver1, 0),
+              as_driver2: list.reduce((n, r) => n + r.as_driver2, 0),
+              counted_as: `${list.reduce((n, r) => n + (Number(r.duties) || 0), 0)} duties`,
+            })} />
         </>)}
       </GlassCard>
     </FormModal>
