@@ -11,8 +11,8 @@ import { formatAmount, todayISO } from '@/lib/utils'
 // Inside the Salary Payments table, right above its headings (Salary Generation and Monthly Salaries):
 // tick salaries, fill the Debit (Salaries) and Credit (bank) panels - the same
 // ones as Fuel and Laundry, several ledgers a side - and press Generate. Only
-// then does each salary get its S serial number, with a Payment voucher of the
-// same number waiting in Voucher Approvals.
+// then is one Payment voucher made for everything ticked, and its S serial number
+// becomes the Salary Ref of each of them; it waits in Voucher Approvals.
 
 /** A salary that can still be generated: not paid and no live voucher. */
 export const canPost = (r: any) => r.status !== 'Paid' && (r.voucher_status === null || r.voucher_status === undefined)
@@ -52,8 +52,7 @@ export function SalaryPostBar({ picked, onDone }: { picked: any[]; onDone: () =>
     mutationFn: () => payrollService.postSalaries({ ids: ready.map((r) => r.id), debit: toLines(debits), credit: toLines(credits), payment_date: date }),
     onSuccess: (res) => {
       if (res?.status !== 200) { toast.error(res?.message || 'Failed to generate'); return }
-      const n: string[] = res.numbers ?? []
-      toast.success(`${res.message} (${n.length > 1 ? `${n[0]} – ${n[n.length - 1]}` : n[0]}). The vouchers are in Voucher Approvals.`)
+      toast.success(`${res.message}. It is waiting in Voucher Approvals.`)
       qc.invalidateQueries({ queryKey: ['salary-generated'] })
       setDebits([salaries ? { ledger: salaries, amount: '', auto: true } : emptyLedgerLine()])
       setCredits([emptyLedgerLine()])
@@ -95,7 +94,7 @@ export function SalaryPostBar({ picked, onDone }: { picked: any[]; onDone: () =>
         </Button>
       </div>
       <p className="text-xs text-slate-500 mb-3">
-        Tick the salaries below, fill the Debit and Credit accounts (Add Row to use more than one) and press Generate. Each salary gets its serial number and a Payment voucher with the same number, which waits in Voucher Approvals. With more than one bank, salaries are paid from the first bank in name order until its amount is used up, then from the next.
+        Tick the salaries below, fill the Debit and Credit accounts (Add Row to use more than one) and press Generate. All ticked salaries go into one Payment voucher, and its serial number becomes their Salary Ref. The voucher waits in Voucher Approvals.
       </p>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <LedgerLines side="debit" rows={debits} ledgers={ledgers} otherRows={credits} remaining={total - debitSum} onChange={setDebits} onReload={() => refetch()} reloading={isFetching} />

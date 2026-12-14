@@ -398,7 +398,7 @@ export default function MonthlySalaryPage() {
           actions={['edit', 'approve', 'delete']} rowActionAllowed={(a, r: any) => r.status !== 'Paid' && (a !== 'approve' || !!r.c_number)}
           onAction={(action, row: any) => {
             if (action === 'edit') { setEditing(row); setEditForm({ arrears: String(Number(row.arrears) || ''), advances: String(Number(row.advances) || ''), remarks: String(row.remarks ?? '') }) }
-            else if (action === 'approve') { if (window.confirm(`Mark ${row.c_number} (${row.name}, ${rupees(row.final_amount)}) as paid? A paid salary cannot be changed.`)) updateSalary({ id: row.id, action: 'pay' }) }
+            else if (action === 'approve') { if (window.confirm(`Mark ${row.name}'s salary (${row.c_number}, ${rupees(row.final_amount)}) as paid? A paid salary cannot be changed.`)) updateSalary({ id: row.id, action: 'pay' }) }
             else if (action === 'delete') deleteSalary(row)
           }}
           filterBar={<span className="text-xs text-slate-400">✔ = Mark Paid</span>}

@@ -4,9 +4,10 @@
 // Ticking employees on it moves them to Salary Payments: one salary_generated
 // row per employee for the pay period, status Pending and no number yet. There
 // the rows are ticked, a Debit ledger (Salaries) and a Credit ledger (the bank)
-// are picked, and Generate (postMdl) gives each its serial number
-// S<YYMMDD><NNN> - dated the payment date - and posts a Payment voucher under
-// that same number, which waits in Voucher Approvals like any other. Rows from
+// are picked, and Generate (postMdl) makes ONE Payment voucher for everything
+// ticked, numbered S<YYMMDD><NNN> after the payment date. Every salary in it
+// carries that number as its Salary Ref. The voucher waits in Voucher Approvals
+// like any other. Rows from
 // before this step existed carry a number nobody generated here: it is hidden
 // (hideOldNumber), and Generate gives them a new one, keeping the old in
 // prev_c_number. A row
@@ -103,8 +104,8 @@ var hideOldNumber = function (r) {
   return r;
 };
 // What to call a row in a message: its number, or the name while it has none.
-var refOf = function (r) { return r.c_number || ((r.name || 'This salary') + "'s salary"); };
-// The live voucher a salary posted (same number), or null.
+var refOf = function (r) { return (r.name || 'This salary') + "'s salary" + (r.c_number ? ' (' + r.c_number + ')' : ''); };
+// The live voucher a salary is in (same number, shared by all salaries generated together), or null.
 function voucherOf(conn, row, cb) {
   if (!row.c_number) return cb(null, null);
   conn.query("SELECT id, status FROM mainvoucher_t WHERE c_number = ? AND source_type = 'salary' AND d_in = 0 ORDER BY id DESC LIMIT 1", [row.c_number], function (err, rows) {
@@ -274,24 +275,29 @@ function ledgerLines(list) {
   return (Array.isArray(list) ? list : []).map(function (l) { return { ledger_id: Number(l && l.ledger_id) || 0, left: paise(l && l.amount) }; })
     .filter(function (l) { return l.ledger_id || l.left; });
 }
-// Take `need` off the lines in order: the first ledger is used up before the
-// next one starts, so a salary is split only where one ledger runs out.
-function takeFrom(lines, need) {
-  var out = [];
-  lines.forEach(function (l) {
-    var take = Math.min(l.left, need);
-    if (take > 0) { l.left -= take; need -= take; out.push({ ledger: l.ledger, paise: take }); }
-  });
-  return out;
+// What the voucher says: whose salaries, for which dates.
+function voucherText(rows) {
+  var shown = function (d) { return moment(String(d).slice(0, 10), 'YYYY-MM-DD').format('DD MMM YYYY'); };
+  var span = Array.from(new Set(rows.map(function (r) { return shown(r.fromdate) + ' to ' + shown(r.todate); }))).join(', ');
+  if (rows.length === 1) return 'Salary of ' + (rows[0].name || '') + ' for ' + span;
+  return 'Salaries of ' + rows.length + ' employees for ' + span + ': ' + rows.map(function (r) { return (r.name || '') + ' ' + money(r.final_amount); }).join(', ');
 }
-// After an edit, make each side of a salary's voucher add up to the new amount:
-// lines keep what they had, the last one on the side takes the difference.
-function refitVoucher(conn, row, finalAmount, cb) {
-  conn.query('SELECT id, account_type, amount FROM mainvoucher_subt WHERE c_number = ? AND d_in = 0 ORDER BY id FOR UPDATE', [row.c_number], function (err, lines) {
+// After one of its salaries was edited or deleted, make the voucher match the
+// salaries still in it: lines keep what they had, the last one on each side
+// takes the difference. With no salary left the voucher is deleted.
+function syncVoucher(conn, cNumber, voucherId, user, cb) {
+  conn.query('SELECT name, fromdate, todate, final_amount FROM salary_generated WHERE c_number = ? AND d_in = 0 ORDER BY name, id; SELECT id, account_type, amount FROM mainvoucher_subt WHERE c_number = ? AND d_in = 0 ORDER BY id FOR UPDATE', [cNumber, cNumber], function (err, res) {
     if (err) return cb(err);
-    var sql = ['UPDATE mainvoucher_subt SET creditanddebitamount = ? WHERE c_number = ? AND d_in = 0'], params = [String(finalAmount), row.c_number];
+    var rows = res[0], lines = res[1];
+    if (!rows.length) {
+      return conn.query('UPDATE mainvoucher_t SET d_in = 1, deleted_by_id = ?, deleted_by_name = ?, deleted_by_date = ? WHERE id = ?; UPDATE mainvoucher_subt SET d_in = 1 WHERE c_number = ? AND d_in = 0',
+        [user.id, user.name, nowIST(), voucherId, cNumber], cb);
+    }
+    var due = rows.reduce(function (t, r) { return t + paise(r.final_amount); }, 0), total = String(due / 100), text = voucherText(rows), name = rows.length === 1 ? rows[0].name || '' : '';
+    var sql = ['UPDATE mainvoucher_t SET creditanddebitamount = ?, description = ?, name = ?, updatedby_id = ?, updatedby_name = ?, updatedby_date = ? WHERE id = ?', 'UPDATE mainvoucher_subt SET creditanddebitamount = ?, description = ?, name = ? WHERE c_number = ? AND d_in = 0'];
+    var params = [total, text, name, user.id, user.name, nowIST(), voucherId, total, text, name, cNumber];
     ['Debit Account', 'Credit Account'].forEach(function (type) {
-      var side = lines.filter(function (l) { return l.account_type === type; }), left = paise(finalAmount);
+      var side = lines.filter(function (l) { return l.account_type === type; }), left = due;
       side.forEach(function (l, i) {
         var amt = i === side.length - 1 ? left : Math.min(paise(l.amount), left);
         left -= amt;
@@ -304,8 +310,9 @@ function refitVoucher(conn, row, finalAmount, cb) {
 }
 
 // Generate on Salary Payments: ids ticked + Debit and Credit lines (several
-// ledgers a side, each side adding up to the ticked salaries) + payment date. Each salary gets its S number and a Payment voucher under that number
-// (Debit Salaries, Credit bank, for the final amount), pending approval.
+// ledgers a side, each side adding up to the ticked salaries) + payment date.
+// Makes one Payment voucher with the lines as entered, pending approval, and
+// gives every ticked salary its S number.
 var posting = false;
 exports.postMdl = function (auth, data, callback) {
   var refuse = function (message, status) { var e = new Error(message); e.refuse = status || 400; return e; };
@@ -321,7 +328,7 @@ exports.postMdl = function (auth, data, callback) {
   if (date > nowIST().slice(0, 10)) return callback(null, { status: 400, message: 'The payment date cannot be in the future' });
   if (posting) return callback(null, { status: 409, message: 'Salaries are being generated right now. Try again in a moment.' });
   posting = true;
-  var numbers = [];
+  var number = '', count = 0;
   inTransaction(function (conn, done) {
     userName(auth, function (uErr, user) {
       if (uErr) return done(uErr);
@@ -343,34 +350,26 @@ exports.postMdl = function (auth, data, callback) {
         conn.query("SELECT c_number FROM mainvoucher_t WHERE c_number IN (?) AND d_in = 0 LIMIT 1", [held.length ? held : ['-']], function (vErr, vs) {
           if (vErr) return done(vErr);
           if (vs.length) return done(refuse(vs[0].c_number + ' is already generated', 409));
-          var fresh = rows.filter(function (r) { return !r.c_number; });
-          refnum.nextRefNumbers(conn, 'salary_generated', 'S', date, fresh.length, function (nErr, minted) {
+          refnum.nextRefNumber(conn, 'salary_generated', 'S', date, function (nErr, minted) {
             if (nErr) return done(nErr);
-            fresh.forEach(function (r, i) { r.c_number = minted[i]; });
-            numbers = rows.map(function (r) { return r.c_number; });
-            var iTs = nowIST(), i = 0;
-            (function next() {
-              if (i >= rows.length) return done(null);
-              var r = rows[i++], amount = String(money(r.final_amount));
-              var shown = function (d) { return moment(String(d).slice(0, 10), 'YYYY-MM-DD').format('DD MMM YYYY'); };
-              var head = { description: 'Salary of ' + (r.name || '') + ' for ' + shown(r.fromdate) + ' to ' + shown(r.todate), name: r.name || '', valueDate: '', vehicleNo: '', creditanddebitamount: amount,
-                i_ts: iTs, vouchertype: 'Payment', voucher_type_id: typeId, voucherdate: date, status: 0, d_in: 0, c_id: 0, c_number: r.c_number, entry_by: user.name, user_id: user.id };
-              conn.query('INSERT INTO mainvoucher_t SET ?', Object.assign({}, head, { source_type: 'salary' }), function (hErr, h) {
-                if (hErr) return done(hErr);
-                var names = function (list) { return list.map(function (x) { return x.ledger.temple_name; }).join(', ').slice(0, 200); };
-                var dr = takeFrom(debits, paise(r.final_amount)), cr = takeFrom(credits, paise(r.final_amount));
-                var line = function (x, type) {
-                  var l = x.ledger;
-                  return Object.assign({}, head, { lastinsert_id: String(h.insertId), account_type: type, amount: String(x.paise / 100), ledger_id: l.id, expensives: l.temple_name,
-                    parent_subgroup_id: l.parent_subgroup_id, parent_subchild_id: l.parent_subchild_id, child: l.child, staticname: l.staticname, district_id: l.district_id,
-                    mandal_name: l.mandal_name, mandal_id: l.mandal_id, subchildtwo: l.subchildtwo, subchildtwo_id: l.subchildtwo_id, village_id: l.village_id, parent_grp_level: l.parent_grp_level });
-                };
-                conn.query(dr.concat(cr).map(function () { return 'INSERT INTO mainvoucher_subt SET ?; '; }).join('') + "UPDATE salary_generated SET c_number = ?, prev_c_number = ?, status = 'Generated', debit_ledger_id = ?, debit_ledger_name = ?, credit_ledger_id = ?, credit_ledger_name = ?, payment_date = ?, posted_by_name = ?, posted_at = NOW() WHERE id = ?; INSERT INTO mainvoucher_audit (c_number, action, action_by_id, action_by_name, action_at, changes_note) VALUES (?, 'created', ?, ?, ?, 'Generated from Salary Payments')",
-                  dr.map(function (x) { return line(x, 'Debit Account'); }).concat(cr.map(function (x) { return line(x, 'Credit Account'); }),
-                    [r.c_number, r.prev_c_number || null, dr[0].ledger.id, names(dr), cr[0].ledger.id, names(cr), date, user.name, r.id, r.c_number, String(user.id), user.name, iTs]),
-                  function (lErr) { if (lErr) return done(lErr); next(); });
-              });
-            })();
+            number = minted; count = rows.length;
+            var iTs = nowIST();
+            var head = { description: voucherText(rows), name: rows.length === 1 ? rows[0].name || '' : '', valueDate: '', vehicleNo: '', creditanddebitamount: String(due / 100),
+              i_ts: iTs, vouchertype: 'Payment', voucher_type_id: typeId, voucherdate: date, status: 0, d_in: 0, c_id: 0, c_number: number, entry_by: user.name, user_id: user.id };
+            conn.query('INSERT INTO mainvoucher_t SET ?', Object.assign({}, head, { source_type: 'salary' }), function (hErr, h) {
+              if (hErr) return done(hErr);
+              var names = function (list) { return list.map(function (x) { return x.ledger.temple_name; }).join(', ').slice(0, 200); };
+              var line = function (x, type) {
+                var l = x.ledger;
+                return Object.assign({}, head, { lastinsert_id: String(h.insertId), account_type: type, amount: String(x.left / 100), ledger_id: l.id, expensives: l.temple_name,
+                  parent_subgroup_id: l.parent_subgroup_id, parent_subchild_id: l.parent_subchild_id, child: l.child, staticname: l.staticname, district_id: l.district_id,
+                  mandal_name: l.mandal_name, mandal_id: l.mandal_id, subchildtwo: l.subchildtwo, subchildtwo_id: l.subchildtwo_id, village_id: l.village_id, parent_grp_level: l.parent_grp_level });
+              };
+              // prev_c_number first: MySQL assigns left to right.
+              conn.query(both.map(function () { return 'INSERT INTO mainvoucher_subt SET ?; '; }).join('') + "UPDATE salary_generated SET prev_c_number = COALESCE(NULLIF(c_number, ''), prev_c_number), c_number = ?, status = 'Generated', debit_ledger_id = ?, debit_ledger_name = ?, credit_ledger_id = ?, credit_ledger_name = ?, payment_date = ?, posted_by_name = ?, posted_at = NOW() WHERE id IN (?); INSERT INTO mainvoucher_audit (c_number, action, action_by_id, action_by_name, action_at, changes_note) VALUES (?, 'created', ?, ?, ?, 'Generated from Salary Payments')",
+                debits.map(function (x) { return line(x, 'Debit Account'); }).concat(credits.map(function (x) { return line(x, 'Credit Account'); }),
+                  [number, debits[0].ledger.id, names(debits), credits[0].ledger.id, names(credits), date, user.name, ids, number, String(user.id), user.name, iTs]), done);
+            });
           });
         });
       });
@@ -379,7 +378,7 @@ exports.postMdl = function (auth, data, callback) {
     posting = false;
     if (err && err.refuse) return callback(null, { status: err.refuse, message: err.message });
     if (err) return callback(err);
-    callback(null, { status: 200, message: numbers.length + ' salar' + (numbers.length === 1 ? 'y' : 'ies') + ' generated', numbers: numbers.slice().sort() });
+    callback(null, { status: 200, message: count + ' salar' + (count === 1 ? 'y' : 'ies') + ' generated in one voucher ' + number, number: number });
   });
 };
 
@@ -467,7 +466,7 @@ exports.updateMdl = function (auth, data, callback) {
         if (!row.c_number) return callback(null, { status: 400, message: 'Generate ' + refOf(row) + ' first: tick it, pick the Debit and Credit ledgers and press Generate' });
         return sqldb.query("UPDATE salary_generated SET status = 'Paid', paid_by_name = ?, paid_at = NOW() WHERE id = ? AND d_in = 0", [user.name, id], function (pErr) {
           if (pErr) return callback(pErr);
-          callback(null, { status: 200, message: row.c_number + ' marked as paid' });
+          callback(null, { status: 200, message: refOf(row) + ' marked as paid' });
         });
       }
       var arrears = data.arrears === undefined ? row.arrears : money(data.arrears);
@@ -481,16 +480,11 @@ exports.updateMdl = function (auth, data, callback) {
         var sql = 'UPDATE salary_generated SET trips = ?, duties = ?, halts = ?, present_days = ?, absent_days = ?, monthly_salary = ?, paid_days = ?, target_trips = ?, rate = ?, duty_amount = ?, arrears = ?, advances = ?, final_amount = ?, remarks = ?, updated_by_name = ?, updated_at = NOW(), edit_reason = COALESCE(?, edit_reason)' +
           (counts ? ', refreshed_at = NOW()' : '') + ' WHERE id = ? AND d_in = 0';
         var params = [a.trips, a.duties, a.halts, a.present_days, a.absent_days, a.monthly_salary, a.paid_days, a.target_trips, a.rate, a.duty_amount, arrears, advances, finalAmount, remarks, user.name, data.reason ? String(data.reason).slice(0, 2000) : null, id];
-        // A posted salary and its voucher always carry the same amount.
         if (voucher && finalAmount <= 0) return callback(null, { status: 400, message: refOf(row) + ' has a voucher, so its final amount must stay above 0' });
-        if (voucher) {
-          sql += "; UPDATE mainvoucher_t SET creditanddebitamount = ?, updatedby_id = ?, updatedby_name = ?, updatedby_date = ? WHERE id = ?";
-          params.push(String(finalAmount), user.id, user.name, nowIST(), voucher.id);
-        }
         inTransaction(function (conn, done) {
           conn.query(sql, params, function (qErr) {
             if (qErr || !voucher) return done(qErr);
-            refitVoucher(conn, row, finalAmount, done);
+            syncVoucher(conn, row.c_number, voucher.id, user, done);
           });
         }, function (sErr) {
           if (sErr) return callback(sErr);
@@ -526,13 +520,14 @@ exports.deleteMdl = function (auth, data, callback) {
         if (vErr) return callback(vErr);
         if (v && Number(v.status) === 1) return callback(null, { status: 409, message: 'The voucher of ' + row.c_number + ' is approved. Reopen it in Voucher Approvals before deleting this salary' });
         var sql = 'UPDATE salary_generated SET d_in = 1, deleted_by_name = ?, deleted_at = NOW() WHERE id = ?', params = [user.name, id];
-        if (v) {
-          sql += '; UPDATE mainvoucher_t SET d_in = 1, deleted_by_id = ?, deleted_by_name = ?, deleted_by_date = ? WHERE id = ?; UPDATE mainvoucher_subt SET d_in = 1 WHERE c_number = ? AND d_in = 0';
-          params.push(user.id, user.name, nowIST(), v.id, row.c_number);
-        }
-        inTransaction(function (conn, done) { conn.query(sql, params, done); }, function (dErr) {
+        inTransaction(function (conn, done) {
+          conn.query(sql, params, function (qErr) {
+            if (qErr || !v) return done(qErr);
+            syncVoucher(conn, row.c_number, v.id, user, done);
+          });
+        }, function (dErr) {
           if (dErr) return callback(dErr);
-          callback(null, { status: 200, message: refOf(row) + ' deleted' + (v ? ' with its voucher' : '') });
+          callback(null, { status: 200, message: refOf(row) + ' deleted' + (v ? ' and its voucher updated' : '') });
         });
       });
     });
