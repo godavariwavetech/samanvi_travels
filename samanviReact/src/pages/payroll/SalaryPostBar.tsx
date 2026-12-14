@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FileCheck2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Button, Label, DateRangePicker, LedgerLines, emptyLedgerLine, filledLedgerLines, halfFilledLedgerLine, ledgerLinesTotal, syncAutoLedgerLines } from '@/components/shared'
+import { Badge, Button, Label, DateRangePicker, LedgerLines, emptyLedgerLine, filledLedgerLines, halfFilledLedgerLine, ledgerLinesTotal, syncAutoLedgerLines } from '@/components/shared'
 import type { LedgerLine } from '@/components/shared'
 import { accountingService } from '@/services/accounting.service'
 import { payrollService } from '@/services/payroll.service'
@@ -12,10 +12,22 @@ import { formatAmount, todayISO } from '@/lib/utils'
 // tick salaries, fill the Debit (Salaries) and Credit (bank) panels - the same
 // ones as Fuel and Laundry, several ledgers a side - and press Generate. Only
 // then is one Payment voucher made for everything ticked, and its S serial number
-// becomes the Salary Ref of each of them; it waits in Voucher Approvals.
+// shows in the Voucher column of each of them; it waits in Voucher Approvals.
 
 /** A salary that can still be generated: not paid and no live voucher. */
 export const canPost = (r: any) => r.status !== 'Paid' && (r.voucher_status === null || r.voucher_status === undefined)
+
+/** Voucher column, "S261214001 · Pending approval": filled only once Generate made the voucher. */
+export const voucherCell = (v: unknown) => {
+  const [no, state] = String(v ?? '').split(' · ')
+  if (!state) return <span className="text-slate-300">—</span>
+  return (
+    <div className="space-y-1">
+      <div className="font-mono font-bold text-blue-700">{no}</div>
+      <Badge variant={state === 'Approved' ? 'success' : state === 'Rejected' ? 'danger' : 'warning'}>{state}</Badge>
+    </div>
+  )
+}
 
 export function SalaryPostBar({ picked, onDone }: { picked: any[]; onDone: () => void }) {
   const qc = useQueryClient()
@@ -94,7 +106,7 @@ export function SalaryPostBar({ picked, onDone }: { picked: any[]; onDone: () =>
         </Button>
       </div>
       <p className="text-xs text-slate-500 mb-3">
-        Tick the salaries below, fill the Debit and Credit accounts (Add Row to use more than one) and press Generate. All ticked salaries go into one Payment voucher, and its serial number becomes their Salary Ref. The voucher waits in Voucher Approvals.
+        Tick the salaries below, fill the Debit and Credit accounts (Add Row to use more than one) and press Generate. All ticked salaries go into one Payment voucher, and its serial number then shows in their Voucher column. The voucher waits in Voucher Approvals.
       </p>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <LedgerLines side="debit" rows={debits} ledgers={ledgers} otherRows={credits} remaining={total - debitSum} onChange={setDebits} onReload={() => refetch()} reloading={isFetching} />

@@ -10,7 +10,7 @@ import { payrollService } from '@/services/payroll.service'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
 import { periodEnding, recentPeriods } from '@/lib/payPeriod'
-import { SalaryPostBar, canPost } from './SalaryPostBar'
+import { SalaryPostBar, canPost, voucherCell } from './SalaryPostBar'
 import { PersonDutiesModal, type DutiesTarget } from './PersonDutiesModal'
 
 const rupees = (v: unknown) => `₹${Number(v ?? 0).toLocaleString('en-IN')}`
@@ -153,7 +153,6 @@ const monthFooter = (rows: any[]) => ({
 
 const generatedCols: Column[] = [
   { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
-  { label: 'Salary Ref', key: 'c_number', filterable: true, ownRefRender: true, render: (v) => v ? <span className="font-mono font-bold text-blue-700">{String(v)}</span> : <span className="text-xs text-slate-400">Not generated</span> },
   { label: 'Pay Period', key: 'period_label', filterable: true },
   {
     label: 'Employee', key: 'name', filterable: true,
@@ -171,7 +170,7 @@ const generatedCols: Column[] = [
   { label: 'Debit Ledger', key: 'debit_ledger_name', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
   { label: 'Credit Ledger', key: 'credit_ledger_name', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
   { label: 'Payment Date', key: 'payment_date', filterable: true, render: (v) => v ? formatDate(String(v)) : <span className="text-slate-300">—</span> },
-  { label: 'Voucher', key: 'voucher_label', filterable: true, render: (v) => v ? <Badge variant={v === 'Approved' ? 'success' : v === 'Rejected' ? 'danger' : 'warning'}>{String(v)}</Badge> : <span className="text-slate-300">—</span> },
+  { label: 'Voucher', key: 'voucher_label', filterable: true, ownRefRender: true, render: voucherCell },
   { label: 'Remarks', key: 'remarks', render: (v) => v ? <span className="text-xs text-slate-600">{String(v)}</span> : <span className="text-slate-300">—</span> },
   { label: 'Status', key: 'status', filterable: true, render: (v, r: any) => <div>{statusBadge(v)}{r.paid_at && <div className="text-[10px] text-slate-400 mt-0.5">{r.paid_by_name} · {formatDateTime(r.paid_at)}</div>}</div> },
   { label: 'Generated', key: 'generated_by_name', filterable: true, render: (v, r: any) => <div className="text-xs"><div className="font-medium text-slate-700">{String(v ?? '—')}</div><div className="text-slate-400">{formatDateTime(r.generated_at)}</div></div> },
@@ -274,7 +273,7 @@ export default function SalaryGenerationPage() {
     is_van: !!Number(r.is_van),
     role_label: roleLabel({ ...r, is_van: !!Number(r.is_van) }),
     period_label: periodLabel(String(r.period)),
-    voucher_label: r.voucher_status === null || r.voucher_status === undefined ? '' : ['Pending approval', 'Approved', 'Rejected'][Number(r.voucher_status)] ?? '',
+    voucher_label: r.voucher_status === null || r.voucher_status === undefined ? '' : `${r.c_number} · ${['Pending approval', 'Approved', 'Rejected'][Number(r.voucher_status)] ?? ''}`,
     change_status: r.needs_attention ? 'Changed' : 'No change',
   })), [genData])
   const attention = generated.filter((r) => r.needs_attention)
@@ -400,7 +399,7 @@ export default function SalaryGenerationPage() {
   })
   const genColumns = useMemo(() => {
     const c = [...generatedCols]
-    c.splice(4, 0, changeColumn((r) => updateSalary({ id: r.id, refresh: true }), updating))
+    c.splice(3, 0, changeColumn((r) => updateSalary({ id: r.id, refresh: true }), updating))
     return c
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [updating])

@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { GlassCard, Button, Select, Label, Input, DataTable, Badge, PageHeader, FormModal, useEditReason, TopNavTabs } from '@/components/shared'
 import type { Column } from '@/components/shared'
 import { payrollService } from '@/services/payroll.service'
-import { SalaryPostBar, canPost } from './SalaryPostBar'
+import { SalaryPostBar, canPost, voucherCell } from './SalaryPostBar'
 import { calendarMonth, recentMonths } from '@/lib/payPeriod'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
@@ -102,7 +102,7 @@ export default function MonthlySalaryPage() {
   })
   const inGroup = (r: any) => !group || r.person_type === group
   const generated: any[] = useMemo(() => (genRes?.data ?? []).map((r: any) => ({
-    ...r, role_label: roleLabel(r), voucher_label: r.voucher_status === null || r.voucher_status === undefined ? '' : ['Pending approval', 'Approved', 'Rejected'][Number(r.voucher_status)] ?? '', change_status: r.needs_attention ? 'Changed' : 'No change',
+    ...r, role_label: roleLabel(r), voucher_label: r.voucher_status === null || r.voucher_status === undefined ? '' : `${r.c_number} · ${['Pending approval', 'Approved', 'Rejected'][Number(r.voucher_status)] ?? ''}`, change_status: r.needs_attention ? 'Changed' : 'No change',
   })), [genRes])
   const payments = generated.filter((r) => r.period === month && inGroup(r))
   const generatedRef = useMemo(() => {
@@ -265,7 +265,6 @@ export default function MonthlySalaryPage() {
   )
   const payColumns: Column[] = [
     slNo,
-    { label: 'Salary Ref', key: 'c_number', filterable: true, ownRefRender: true, render: (v) => v ? <span className="font-mono font-bold text-blue-700">{String(v)}</span> : <span className="text-xs text-slate-400">Not generated</span> },
     { label: 'Name', key: 'name', filterable: true, render: (v) => <span className="font-bold text-slate-800">{String(v ?? '—')}</span> },
     { label: 'Role', key: 'role_label', filterable: true, render: roleBadge },
     {
@@ -301,7 +300,7 @@ export default function MonthlySalaryPage() {
     { label: 'Debit Ledger', key: 'debit_ledger_name', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
     { label: 'Credit Ledger', key: 'credit_ledger_name', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
     { label: 'Payment Date', key: 'payment_date', filterable: true, render: (v) => v ? formatDate(String(v)) : <span className="text-slate-300">—</span> },
-    { label: 'Voucher', key: 'voucher_label', filterable: true, render: (v) => v ? <Badge variant={v === 'Approved' ? 'success' : v === 'Rejected' ? 'danger' : 'warning'}>{String(v)}</Badge> : <span className="text-slate-300">—</span> },
+    { label: 'Voucher', key: 'voucher_label', filterable: true, ownRefRender: true, render: voucherCell },
     { label: 'Remarks', key: 'remarks', render: (v) => v ? <span className="text-xs text-slate-600">{String(v)}</span> : dash },
     { label: 'Status', key: 'status', filterable: true, render: (v, r: any) => <div><Badge variant={v === 'Paid' ? 'success' : v === 'Pending' ? 'warning' : 'info'}>{String(v)}</Badge>{r.paid_at && <div className="text-[10px] text-slate-400 mt-0.5">{r.paid_by_name} · {formatDateTime(r.paid_at)}</div>}</div> },
     { label: 'Generated', key: 'generated_by_name', filterable: true, render: (v, r: any) => <div className="text-xs"><div className="font-medium text-slate-700">{String(v ?? '—')}</div><div className="text-slate-400">{formatDateTime(r.generated_at)}</div></div> },
