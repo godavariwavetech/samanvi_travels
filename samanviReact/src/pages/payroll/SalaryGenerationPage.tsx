@@ -619,14 +619,14 @@ export default function SalaryGenerationPage() {
           </div>
         )
       })()}
-      <SalaryPostBar picked={postRows} onDone={() => setPostPicked([])} />
-      {/* Ticked rows get their S serial number from the bar above; editable until paid. */}
+      {/* Ticked rows get their S serial number from the ledger bar over the rows; editable until paid. */}
       <DataTable
         title={`Salary Payments${genPeriod ? ` — ${periodLabel(genPeriod)}` : ' (all periods)'}`}
         columns={genColumns}
         data={shownGenerated}
         loading={genLoading}
         actions={['edit', 'approve', 'delete']}
+        tableTop={<SalaryPostBar picked={postRows} onDone={() => setPostPicked([])} />}
         selectable
         rowKey={(r: any) => `${r.id}|${r.status}|${r.voucher_label}`}
         onSelectionChange={(sel) => setPostPicked(sel.filter(canPost))}

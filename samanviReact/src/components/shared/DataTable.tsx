@@ -63,6 +63,9 @@ interface DataTableProps<T extends Record<string, unknown>> {
    *  table shows. */
   onFilteredChange?: (rows: T[]) => void
   filterBar?: ReactNode
+  /** Full-width content directly above the column headings (under the page
+   *  controls and selection bar), e.g. the ledgers the ticked rows post to. */
+  tableTop?: ReactNode
   className?: string
   /** Opt-in: paginate `filtered` rows and show page controls above and below the table. */
   paginated?: boolean
@@ -168,6 +171,7 @@ export function DataTable<T extends Record<string, unknown>>({
   onColumnFilterChange,
   onFilteredChange,
   filterBar,
+  tableTop,
   className,
   paginated = false,
   pageSize = 25,
@@ -464,6 +468,8 @@ export function DataTable<T extends Record<string, unknown>>({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {tableTop && <div className="border-b border-slate-100 px-4 sm:px-5 py-4">{tableTop}</div>}
 
       {topScrollbar && (
         <div ref={scrollTopRef} onScroll={handleTopScroll} className="overflow-x-auto scrollbar-thin border-b border-slate-100 h-3">

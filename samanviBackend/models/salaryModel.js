@@ -7,7 +7,9 @@
 // are picked, and Generate (postMdl) gives each its serial number
 // S<YYMMDD><NNN> - dated the payment date - and posts a Payment voucher under
 // that same number, which waits in Voucher Approvals like any other. Rows from
-// before this step existed already have a number and keep it. A row
+// before this step existed carry a number nobody generated here: it is hidden
+// (hideOldNumber), and Generate gives them a new one, keeping the old in
+// prev_c_number. A row
 // keeps what was generated - trips, duties, halts, rate, duty amount - plus the
 // amounts typed in (arrears / bonus added, advances / deductions taken off) and
 // remarks: Final Amount = Duty Amount + Arrears - Advances.
@@ -83,7 +85,7 @@ sqldb.query(`CREATE TABLE IF NOT EXISTS salary_generated (
 ['present_days INT DEFAULT NULL', 'absent_days INT DEFAULT NULL', 'designation VARCHAR(100) DEFAULT NULL',
   "pay_type VARCHAR(10) NOT NULL DEFAULT 'duty'", 'monthly_salary DECIMAL(12,2) DEFAULT NULL', 'paid_days DECIMAL(6,2) DEFAULT NULL', 'target_trips INT DEFAULT NULL',
   'debit_ledger_id INT DEFAULT NULL', 'debit_ledger_name VARCHAR(200) DEFAULT NULL', 'credit_ledger_id INT DEFAULT NULL', 'credit_ledger_name VARCHAR(200) DEFAULT NULL',
-  'payment_date DATE DEFAULT NULL', 'posted_by_name VARCHAR(150) DEFAULT NULL', 'posted_at TIMESTAMP NULL DEFAULT NULL'].forEach(function (ddl) {
+  'payment_date DATE DEFAULT NULL', 'posted_by_name VARCHAR(150) DEFAULT NULL', 'posted_at TIMESTAMP NULL DEFAULT NULL', 'prev_c_number VARCHAR(20) DEFAULT NULL'].forEach(function (ddl) {
   var col = ddl.split(' ')[0];
   sqldb.query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'salary_generated' AND COLUMN_NAME = ?", [col], function (err, rows) {
     if (err || (rows && rows.length)) return;
@@ -94,6 +96,12 @@ sqldb.query(`CREATE TABLE IF NOT EXISTS salary_generated (
 // Times use the database clock (NOW / CURRENT_TIMESTAMP), the same clock that
 // stamps trip_edit_history.changed_at, so "edited after generation" compares like with like.
 var money = function (v) { var n = Number(v); return isFinite(n) ? Math.round(n * 100) / 100 : 0; };
+// A salary has its number only once Generate on Salary Payments gave it one.
+// Numbers from the old flow are set aside until then; a Paid row keeps its own.
+var hideOldNumber = function (r) {
+  if (r && r.c_number && !r.posted_at && r.status !== 'Paid') { r.prev_c_number = r.c_number; r.c_number = ''; r.status = 'Pending'; }
+  return r;
+};
 // What to call a row in a message: its number, or the name while it has none.
 var refOf = function (r) { return r.c_number || ((r.name || 'This salary') + "'s salary"); };
 // The live voucher a salary posted (same number), or null.
@@ -182,7 +190,7 @@ exports.listMdl = function (data, callback) {
   if (data.pay_type) { where += ' AND pay_type = ?'; params.push(String(data.pay_type)); }
   sqldb.query("SELECT salary_generated.*, (SELECT mv.status FROM mainvoucher_t mv WHERE mv.c_number = salary_generated.c_number AND salary_generated.c_number <> '' AND mv.source_type = 'salary' AND mv.d_in = 0 ORDER BY mv.id DESC LIMIT 1) AS voucher_status FROM salary_generated WHERE " + where + ' ORDER BY period DESC, id DESC', params, function (err, rows) {
     if (err) return callback(err);
-    rows = rows || [];
+    rows = (rows || []).map(hideOldNumber);
     var periods = Array.from(new Set(rows.map(function (r) { return r.pay_type + '|' + r.period; })));
     var live = {}, changes = {};
     var i = 0;
@@ -321,7 +329,7 @@ exports.postMdl = function (auth, data, callback) {
         if (err) return done(err);
         var find = function (id) { return res[0].filter(function (l) { return Number(l.id) === id; })[0]; };
         both.forEach(function (l) { l.ledger = find(l.ledger_id); });
-        var typeId = res[1][0] ? res[1][0].id : null, rows = res[2];
+        var typeId = res[1][0] ? res[1][0].id : null, rows = res[2].map(hideOldNumber);
         if (both.some(function (l) { return !l.ledger; })) return done(refuse('A picked ledger is no longer in the Ledger master'));
         if (credits.some(function (l) { return !/bank|cash/i.test([l.ledger.child, l.ledger.subchildtwo].join(' ')); })) return done(refuse('The Credit ledgers must be bank or cash accounts'));
         if (rows.length !== ids.length) return done(refuse('Some ticked salaries were deleted. Reload and try again.', 409));
@@ -357,9 +365,9 @@ exports.postMdl = function (auth, data, callback) {
                     parent_subgroup_id: l.parent_subgroup_id, parent_subchild_id: l.parent_subchild_id, child: l.child, staticname: l.staticname, district_id: l.district_id,
                     mandal_name: l.mandal_name, mandal_id: l.mandal_id, subchildtwo: l.subchildtwo, subchildtwo_id: l.subchildtwo_id, village_id: l.village_id, parent_grp_level: l.parent_grp_level });
                 };
-                conn.query(dr.concat(cr).map(function () { return 'INSERT INTO mainvoucher_subt SET ?; '; }).join('') + "UPDATE salary_generated SET c_number = ?, status = 'Generated', debit_ledger_id = ?, debit_ledger_name = ?, credit_ledger_id = ?, credit_ledger_name = ?, payment_date = ?, posted_by_name = ?, posted_at = NOW() WHERE id = ?; INSERT INTO mainvoucher_audit (c_number, action, action_by_id, action_by_name, action_at, changes_note) VALUES (?, 'created', ?, ?, ?, 'Generated from Salary Payments')",
+                conn.query(dr.concat(cr).map(function () { return 'INSERT INTO mainvoucher_subt SET ?; '; }).join('') + "UPDATE salary_generated SET c_number = ?, prev_c_number = ?, status = 'Generated', debit_ledger_id = ?, debit_ledger_name = ?, credit_ledger_id = ?, credit_ledger_name = ?, payment_date = ?, posted_by_name = ?, posted_at = NOW() WHERE id = ?; INSERT INTO mainvoucher_audit (c_number, action, action_by_id, action_by_name, action_at, changes_note) VALUES (?, 'created', ?, ?, ?, 'Generated from Salary Payments')",
                   dr.map(function (x) { return line(x, 'Debit Account'); }).concat(cr.map(function (x) { return line(x, 'Credit Account'); }),
-                    [r.c_number, dr[0].ledger.id, names(dr), cr[0].ledger.id, names(cr), date, user.name, r.id, r.c_number, String(user.id), user.name, iTs]),
+                    [r.c_number, r.prev_c_number || null, dr[0].ledger.id, names(dr), cr[0].ledger.id, names(cr), date, user.name, r.id, r.c_number, String(user.id), user.name, iTs]),
                   function (lErr) { if (lErr) return done(lErr); next(); });
               });
             })();
@@ -397,10 +405,10 @@ exports.generateMdl = function (auth, data, callback) {
   callback = function (err, out) { generatingPeriods.delete(period); done_(err, out); };
   userName(auth, function (uErr, user) {
     if (uErr) return callback(uErr);
-    sqldb.query('SELECT person_type, person_id, name, c_number FROM salary_generated WHERE period = ? AND d_in = 0', [period], function (dErr, done) {
+    sqldb.query('SELECT person_type, person_id, name, c_number, status, posted_at FROM salary_generated WHERE period = ? AND d_in = 0', [period], function (dErr, done) {
       if (dErr) return callback(dErr);
       var already = {};
-      (done || []).forEach(function (d) { already[d.person_type + '|' + d.person_id] = d; });
+      (done || []).map(hideOldNumber).forEach(function (d) { already[d.person_type + '|' + d.person_id] = d; });
       var dup = picked.filter(function (r) { return already[r.person_type + '|' + r.person_id]; });
       if (dup.length) {
         var d0 = already[dup[0].person_type + '|' + dup[0].person_id];
@@ -452,7 +460,7 @@ exports.updateMdl = function (auth, data, callback) {
     if (uErr) return callback(uErr);
     sqldb.query('SELECT * FROM salary_generated WHERE id = ? AND d_in = 0', [id], function (err, rows) {
       if (err) return callback(err);
-      var row = rows && rows[0];
+      var row = hideOldNumber(rows && rows[0]);
       if (!row) return callback(null, { status: 404, message: 'Salary not found' });
       if (row.status === 'Paid') return callback(null, { status: 409, message: refOf(row) + ' is already paid and cannot be changed' });
       if (data.action === 'pay') {
@@ -509,9 +517,9 @@ exports.deleteMdl = function (auth, data, callback) {
   var id = Number(data.id);
   userName(auth, function (uErr, user) {
     if (uErr) return callback(uErr);
-    sqldb.query('SELECT name, c_number, status FROM salary_generated WHERE id = ? AND d_in = 0', [id], function (err, rows) {
+    sqldb.query('SELECT name, c_number, status, posted_at FROM salary_generated WHERE id = ? AND d_in = 0', [id], function (err, rows) {
       if (err) return callback(err);
-      var row = rows && rows[0];
+      var row = hideOldNumber(rows && rows[0]);
       if (!row) return callback(null, { status: 404, message: 'Salary not found' });
       if (row.status === 'Paid') return callback(null, { status: 409, message: refOf(row) + ' is already paid and cannot be deleted' });
       voucherOf(sqldb, row, function (vErr, v) {

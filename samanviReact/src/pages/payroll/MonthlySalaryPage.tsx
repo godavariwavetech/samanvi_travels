@@ -389,9 +389,9 @@ export default function MonthlySalaryPage() {
         )}
       </>)}
 
-      {tab === PAYMENTS && (<>
-        <SalaryPostBar picked={postRows} onDone={() => setPostPicked([])} />
+      {tab === PAYMENTS && (
         <DataTable
+          tableTop={<SalaryPostBar picked={postRows} onDone={() => setPostPicked([])} />}
           selectable rowKey={(r: any) => `${r.id}|${r.status}|${r.voucher_label}`} onSelectionChange={(sel) => setPostPicked(sel.filter(canPost))}
           title={`Salary Payments: ${monthLabel(month)}`}
           columns={payColumns} data={payments} loading={genLoading}
@@ -405,7 +405,7 @@ export default function MonthlySalaryPage() {
           columnFilters={payFilters} onColumnFilterChange={(k, v) => setPayFilters((prev) => ({ ...prev, [k]: v }))}
           footer={totals} paginated pageSize={50} icon={<FileCheck2 className="w-5 h-5 text-blue-500" />}
         />
-      </>)}
+      )}
 
       {daysFor && <DaysModal row={daysFor} month={month} onClose={() => setDaysFor(null)} />}
 

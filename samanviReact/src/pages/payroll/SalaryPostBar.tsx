@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { FileCheck2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { GlassCard, Button, Label, DateRangePicker, LedgerLines, emptyLedgerLine, filledLedgerLines, halfFilledLedgerLine, ledgerLinesTotal, syncAutoLedgerLines } from '@/components/shared'
+import { Button, Label, DateRangePicker, LedgerLines, emptyLedgerLine, filledLedgerLines, halfFilledLedgerLine, ledgerLinesTotal, syncAutoLedgerLines } from '@/components/shared'
 import type { LedgerLine } from '@/components/shared'
 import { accountingService } from '@/services/accounting.service'
 import { payrollService } from '@/services/payroll.service'
 import { formatAmount, todayISO } from '@/lib/utils'
 
-// On top of the Salary Payments table (Salary Generation and Monthly Salaries):
+// Inside the Salary Payments table, right above its headings (Salary Generation and Monthly Salaries):
 // tick salaries, fill the Debit (Salaries) and Credit (bank) panels - the same
 // ones as Fuel and Laundry, several ledgers a side - and press Generate. Only
 // then does each salary get its S serial number, with a Payment voucher of the
@@ -76,8 +76,8 @@ export function SalaryPostBar({ picked, onDone }: { picked: any[]; onDone: () =>
   }
 
   return (
-    <GlassCard className="p-5" colorBar="bg-gradient-to-r from-blue-400 to-indigo-500">
-      <div className="flex flex-wrap items-end justify-between gap-4 mb-4">
+    <div>
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-3">
         <div>
           <Label>Payment Date <span className="text-red-500">*</span></Label>
           <DateRangePicker single max={todayISO()} from={date} to={date} onChange={(r) => { if (r.fromdate) setDate(r.fromdate) }} />
@@ -94,13 +94,13 @@ export function SalaryPostBar({ picked, onDone }: { picked: any[]; onDone: () =>
           <FileCheck2 className="w-4 h-4" /> {isPending ? 'Generating…' : `Generate (${ready.length})`}
         </Button>
       </div>
+      <p className="text-xs text-slate-500 mb-3">
+        Tick the salaries below, fill the Debit and Credit accounts (Add Row to use more than one) and press Generate. Each salary gets its serial number and a Payment voucher with the same number, which waits in Voucher Approvals. With more than one bank, salaries are paid from the first bank in name order until its amount is used up, then from the next.
+      </p>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <LedgerLines side="debit" rows={debits} ledgers={ledgers} otherRows={credits} remaining={total - debitSum} onChange={setDebits} onReload={() => refetch()} reloading={isFetching} />
         <LedgerLines side="credit" rows={credits} ledgers={creditLedgers} otherRows={debits} remaining={total - creditSum} onChange={setCredits} onReload={() => refetch()} reloading={isFetching} />
       </div>
-      <p className="text-xs text-slate-500 mt-3">
-        Tick the salaries below, fill the Debit and Credit accounts (Add Row to use more than one) and press Generate. Each salary gets its serial number and a Payment voucher with the same number, which waits in Voucher Approvals. With more than one bank, salaries are paid from the first bank in name order until its amount is used up, then from the next.
-      </p>
-    </GlassCard>
+    </div>
   )
 }
