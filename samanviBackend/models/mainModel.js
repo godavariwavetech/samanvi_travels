@@ -5581,24 +5581,10 @@ exports.tripcreated = function (c_id, c_number, data, callback) {
         }
       }
       var busNo = eff('bus_no');
-      // A driver may be on different vans the same day, each its own trip.
-      // An edit cannot put this trip on a driver who already has another live
-      // trip on the same van that date: those services belong on that trip.
-      var guardDriver = function (then) {
-        var eff2 = { vehicle_type: 'van', trip_run_status: eff('trip_run_status'), driver1_id: eff('driver1_id'), driver1_name: eff('driver1_name'), opt_driver1_mobile: eff('opt_driver1_mobile'), bus_no: busNo };
-        if (String(eff2.trip_run_status || '').trim() === 'Road Service') return then();
-        var key = exports.vanTripKey(eff2);
-        var beforeKey = exports.vanTripKey(Object.assign({}, before, { vehicle_type: 'van' }));
-        if (!key || key === beforeKey) return then();
-        var dKey = exports.vanDriverKey(eff2);
-        var byId = dKey.indexOf('d:') === 0;
-        sqldb.query("SELECT c_number FROM trip_created WHERE d_in = 0 AND vehicle_type = 'van' AND trip_date = ? AND id <> ? AND (trip_run_status IS NULL OR trip_run_status NOT IN ('Halt', 'Road Service')) AND bus_no = ? AND " +
-          (byId ? "driver1_id = ?" : "driver1_name LIKE 'opting%' AND opt_driver1_mobile = ?") + " LIMIT 1",
-          [before.trip_date, Number(data.id), String(busNo || ''), dKey.slice(2)], function (dErr, dRows) {
-            if (!dErr && dRows && dRows.length) return callback(null, { affectedRows: 0, conflict: 'This driver already has van trip ' + dRows[0].c_number + ' on van ' + busNo + ' that day - add this service to that trip, or pick another van' });
-            then();
-          });
-      };
+      // A driver may do several van trips a day, on the same van or on
+      // different vans, so an edit never refuses a driver for having another
+      // trip that date; each trip counts toward their trips for the day.
+      var guardDriver = function (then) { then(); };
       guardDriver(function () {
       sqldb.query("SELECT bus_category FROM busses WHERE bus_no = ? AND d_in = 0 LIMIT 1", [busNo || ''], function (bErr, bRows) {
         var hired = !bErr && bRows && bRows[0] && String(bRows[0].bus_category || '') === 'hire';
@@ -17122,11 +17108,9 @@ exports.mergeExistingVanDuplicates = function (callback, onlyDate) {
     });
   });
 };
-// Run once a little after boot (the trip_merged_services table is created at
-// boot too). Not in tests that load this module and exit sooner.
-setTimeout(function () {
-  exports.mergeExistingVanDuplicates(function (err) { if (err) console.log('[van merge] failed:', err.message); });
-}, 20000).unref();
+// No longer run at boot: it cleaned up trips saved before the merge rule, and
+// a driver may now keep separate trips that day (an edit allows it), which a
+// boot-time run would quietly fold into one.
 
 // A trip's expense filed twice (double click on Submit, before
 // /addexpensesdetails refused a second filing) has two live tripexpenses_data
