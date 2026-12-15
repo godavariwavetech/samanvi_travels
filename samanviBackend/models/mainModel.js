@@ -17111,6 +17111,127 @@ exports.mergeExistingVanDuplicates = function (callback, onlyDate) {
     });
   });
 };
+// Van trips saved while a driver's services were merged into one trip are
+// split back into one trip per service (2026-12-15): editing the van of a
+// merged trip moved every service on it. Each extra service gets a trip of its
+// own with a new T number for the trip's date, the parent's details, the
+// service's own line code, and the parent's authorization. Left as they are: a
+// trip whose expense is filed, that has a voucher or an approval/rejection, or
+// that carries an Amount (an opting pay or hire added up across the services,
+// which cannot be divided). Runs once, marked in app_settings.
+var SPLIT_FLAG = 'van_split_merged_v1';
+exports.splitMergedVanTrips = function (callback) {
+  callback = callback || function () {};
+  var s = function (v) { return String(v == null ? '' : v).trim(); };
+  sqldb.query("SELECT setting_value FROM app_settings WHERE setting_key = ?", [SPLIT_FLAG], function (fErr, fRows) {
+    if (fErr) return callback(fErr);
+    if (fRows && fRows.length) return callback(null, { skipped: 'already done' });
+    sqldb.query("SELECT DISTINCT t.id FROM trip_created t JOIN trip_merged_services m ON m.trip_id = t.id WHERE t.d_in = 0 AND t.vehicle_type = 'van' AND COALESCE(t.status, 0) <> 1 AND COALESCE(t.admin_status, 0) = 0 AND COALESCE(t.voucher_number, '') = '' AND COALESCE(t.booking_amount, 0) = 0 ORDER BY t.id", function (err, list) {
+      if (err) return callback(err);
+      var done = [], failed = [], i = 0;
+      var next = function () {
+        if (i >= list.length) {
+          if (done.length) console.log('[van split] split ' + done.length + ' merged van trip(s): ' + done.join('; '));
+          if (failed.length) console.log('[van split] failed:', failed.join('; '));
+          if (failed.length) return callback(null, { done: done, failed: failed });
+          return sqldb.query("INSERT INTO app_settings (setting_key, setting_value, updated_by, u_ts) VALUES (?, ?, 'system', NOW()) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)", [SPLIT_FLAG, String(done.length)], function () {
+            callback(null, { done: done, failed: failed });
+          });
+        }
+        var id = list[i++].id;
+        splitOne(id, function (e, label) { if (e) failed.push(id + ': ' + e.message); else if (label) done.push(label); next(); });
+      };
+      next();
+    });
+  });
+
+  function splitOne(tripId, cb) {
+    sqldb.getConnection(function (cErr, conn) {
+      if (cErr) return cb(cErr);
+      var fail = function (e) { conn.rollback(function () { conn.release(); cb(e); }); };
+      conn.beginTransaction(function (tErr) {
+        if (tErr) { conn.release(); return cb(tErr); }
+        conn.query('SELECT * FROM trip_created WHERE id = ? FOR UPDATE', [tripId], function (e1, pr) {
+          if (e1) return fail(e1);
+          var parent = pr && pr[0];
+          if (!parent) return fail(new Error('trip not found'));
+          conn.query('SELECT id, service_no_id, service_no FROM trip_merged_services WHERE trip_id = ? ORDER BY id', [tripId], function (e2, ms) {
+            if (e2) return fail(e2);
+            if (!ms || !ms.length) { conn.rollback(function () { conn.release(); cb(null, ''); }); return; }
+            var ids = [parent.service_no_id].concat(ms.map(function (m) { return m.service_no_id; })).filter(function (v) { return s(v); });
+            conn.query('SELECT id, serviceNo, line_code FROM driverone WHERE id IN (?)', [ids.length ? ids : [0]], function (e3, routes) {
+              if (e3) return fail(e3);
+              var route = {};
+              (routes || []).forEach(function (r) { route[String(r.id)] = r; });
+              var codes = s(parent.line_code).split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+              var codeFor = function (sid) {
+                var own = s(route[String(sid)] && route[String(sid)].line_code);
+                return own || (codes.length === 1 ? codes[0] : own) || null;
+              };
+              var serviceName = function (sid, fallback) { return s(route[String(sid)] && route[String(sid)].serviceNo) || s(fallback); };
+              var tripDate = s(parent.trip_date).slice(0, 10);
+              refnum.nextRefNumbers(conn, 'trip_created', 'T', tripDate, ms.length, function (e4, numbers) {
+                if (e4) return fail(e4);
+                conn.query('SELECT COALESCE(MAX(c_id), 0) AS c FROM trip_created', function (e5, cr) {
+                  if (e5) return fail(e5);
+                  var cId = Number(cr[0].c) || 0;
+                  conn.query('SELECT * FROM trip_authorizations WHERE c_number = ? LIMIT 1', [parent.c_number], function (e6, ar) {
+                    var auth = !e6 && ar && ar[0];
+                    var made = [], k = 0;
+                    var insertNext = function () {
+                      if (k >= ms.length) return finish();
+                      var m = ms[k], num = numbers[k];
+                      k++;
+                      var row = Object.assign({}, parent);
+                      delete row.id;
+                      row.c_number = num; row.c_id = ++cId;
+                      row.service_no_id = m.service_no_id; row.service_no = serviceName(m.service_no_id, m.service_no);
+                      row.line_code = codeFor(m.service_no_id);
+                      row.booking_amount = null;
+                      conn.query('INSERT INTO trip_created SET ?', [row], function (e7, res) {
+                        if (e7) return fail(e7);
+                        var newId = res.insertId;
+                        made.push(num + ' (' + row.service_no + ')');
+                        var note = 'Split from trip ' + parent.c_number + ': service ' + row.service_no + ' was merged into it and is now a trip of its own';
+                        conn.query('INSERT INTO trip_edit_history (trip_id, c_number, changes_note, changed_by_id, changed_by_name) VALUES (?, ?, ?, ?, ?)', [newId, num, note, '', 'System'], function (e8) {
+                          if (e8) return fail(e8);
+                          if (!auth) return insertNext();
+                          conn.query('INSERT INTO trip_authorizations (c_number, trip_id, authorized_by_id, authorized_by_name, authorized_at) VALUES (?, ?, ?, ?, ?)', [num, newId, auth.authorized_by_id, auth.authorized_by_name, auth.authorized_at], function (e9) {
+                            if (e9) return fail(e9);
+                            insertNext();
+                          });
+                        });
+                      });
+                    };
+                    var finish = function () {
+                      var own = serviceName(parent.service_no_id, s(parent.service_no).split(',')[0]);
+                      conn.query('UPDATE trip_created SET service_no = ?, line_code = ? WHERE id = ?; DELETE FROM trip_merged_services WHERE trip_id = ?; INSERT INTO trip_edit_history (trip_id, c_number, changes_note, changed_by_id, changed_by_name) VALUES (?, ?, ?, ?, ?)',
+                        [own, codeFor(parent.service_no_id), tripId, tripId, tripId, parent.c_number, 'Services split into trips of their own: ' + made.join(', ') + '. This trip keeps ' + own, '', 'System'], function (e10) {
+                          if (e10) return fail(e10);
+                          conn.commit(function (e11) {
+                            if (e11) return fail(e11);
+                            conn.release();
+                            cb(null, parent.c_number + ' -> ' + own + ' + ' + made.join(', '));
+                          });
+                        });
+                    };
+                    insertNext();
+                  });
+                });
+              });
+            });
+          });
+        });
+      });
+    });
+  }
+};
+// Run a little after boot (trip tables are created at boot too). Not in tests
+// that load this module and exit sooner.
+setTimeout(function () {
+  exports.splitMergedVanTrips(function (err) { if (err) console.log('[van split] failed:', err.message); });
+}, 15000).unref();
+
 // No longer run at boot: it cleaned up trips saved before the merge rule, and
 // a driver may now keep separate trips that day (an edit allows it), which a
 // boot-time run would quietly fold into one.
