@@ -9,7 +9,7 @@ import type { Column } from '@/components/shared'
 import { payrollService } from '@/services/payroll.service'
 import { GeneratedSwitch, SalaryPostBar, canPost, voucherCell } from './SalaryPostBar'
 import { SalaryVouchers, useSalaryVouchers } from './SalaryVouchers'
-import { calendarMonth, recentMonths } from '@/lib/payPeriod'
+import { calendarMonth, recentMonths, salaryFromNote } from '@/lib/payPeriod'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
 // Pay Roll > Monthly Salaries: staff and van drivers (VD), paid a monthly
@@ -129,7 +129,7 @@ export default function MonthlySalaryPage() {
     setInputs((prev) => ({ ...prev, [key]: { ...(prev[key] ?? blank), [field]: value } }))
 
   const { mutate: saveSalary } = useMutation({
-    mutationFn: (v: { staff_id: string; monthly_salary: number }) => payrollService.setStaffMonthlySalary(v),
+    mutationFn: (v: { staff_id: string; monthly_salary: number }) => payrollService.setStaffMonthlySalary({ ...v, month }),
     onSuccess: (res) => {
       if (res?.status !== 200) { toast.error(res?.message || 'Failed to save salary'); return }
       toast.success(res.message)
@@ -231,10 +231,13 @@ export default function MonthlySalaryPage() {
     {
       label: 'Monthly Salary (₹)', key: 'monthly_salary', align: 'right',
       render: (v, r: any) => (
-        <Input type="number" min={0} className={`h-9 w-28 text-right ${Number(v) > 0 ? '' : 'border-amber-400'}`} placeholder="Set salary"
-          value={salaryEdits[personKey(r)] ?? String(Number(v) || '')}
-          onChange={(e) => setSalaryEdits((prev) => ({ ...prev, [personKey(r)]: e.target.value }))}
-          onBlur={() => commitSalary(r)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+        <div className="inline-flex flex-col items-end">
+          <Input type="number" min={0} className={`h-9 w-28 text-right ${Number(v) > 0 ? '' : 'border-amber-400'}`} placeholder="Set salary"
+            value={salaryEdits[personKey(r)] ?? String(Number(v) || '')}
+            onChange={(e) => setSalaryEdits((prev) => ({ ...prev, [personKey(r)]: e.target.value }))}
+            onBlur={() => commitSalary(r)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+          {salaryFromNote(r.salary_from, month) && <span className="text-[10px] text-slate-400 mt-0.5 whitespace-nowrap">{salaryFromNote(r.salary_from, month)}</span>}
+        </div>
       ),
     },
     { label: 'Days Present', key: 'present_days', align: 'center', filterable: true, render: count('text-emerald-700') },

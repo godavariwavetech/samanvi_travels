@@ -48,6 +48,22 @@ sqldb.query(`CREATE TABLE IF NOT EXISTS van_driver_salary (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 )`, function (err) { if (err) console.log('[DB] van_driver_salary migration:', err.message); });
 
+// Monthly salary by month: a value set for a month holds for that month and
+// every later one until it is set again, so nobody re-enters it each month and
+// a raise does not rewrite the months before it. A month with no row before it
+// falls back to the person's own column (staff_register.monthly_salary /
+// van_driver_salary), which always holds the latest value.
+sqldb.query(`CREATE TABLE IF NOT EXISTS monthly_salary_rates (
+  person_type VARCHAR(10) NOT NULL,
+  person_id INT NOT NULL,
+  from_month CHAR(7) NOT NULL,
+  amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+  set_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (person_type, person_id, from_month)
+)`, function (err) { if (err) console.log('[DB] monthly_salary_rates migration:', err.message); });
+// Months before the first one set carry the value the person had then.
+var BASE_MONTH = '2000-01';
+
 // '12' = staff 12, 'd12' = van driver 12; null when it is neither.
 function parsePerson(key) {
   var m = /^(d?)([1-9]\d*)$/.exec(String(key == null ? '' : key));
@@ -198,10 +214,27 @@ function registerRows(from, to, callback) {
       if (aErr) return callback(aErr);
       var by = {};
       (marks || []).forEach(function (m) { var k = m.person_type + '|' + m.staff_id; (by[k] = by[k] || {})[m.d] = m.status; });
-      // An inactive person stays in only for a range where they have marks, so
-      // the days already marked are still seen and paid.
-      callback(null, people.filter(function (p) { return p.is_active || by[p.person_type + '|' + p.person_id]; })
-        .map(function (p) { return Object.assign({}, p, { days: by[p.person_type + '|' + p.person_id] || {} }); }));
+      // The salary for the month the range starts in.
+      var month = String(from).slice(0, 7);
+      sqldb.query(`SELECT r.person_type, r.person_id, r.amount, r.from_month FROM monthly_salary_rates r
+        WHERE r.from_month = (SELECT MAX(r2.from_month) FROM monthly_salary_rates r2
+          WHERE r2.person_type = r.person_type AND r2.person_id = r.person_id AND r2.from_month <= ?)`, [month], function (sErr, rates) {
+        if (sErr) return callback(sErr);
+        var rate = {};
+        (rates || []).forEach(function (x) { rate[x.person_type + '|' + x.person_id] = x; });
+        // An inactive person stays in only for a range where they have marks, so
+        // the days already marked are still seen and paid.
+        callback(null, people.filter(function (p) { return p.is_active || by[p.person_type + '|' + p.person_id]; })
+          .map(function (p) {
+            var k = p.person_type + '|' + p.person_id, r = rate[k];
+            return Object.assign({}, p, {
+              days: by[k] || {},
+              monthly_salary: r ? Number(r.amount) : p.monthly_salary,
+              // The month this salary was set from ('' = before any month was set).
+              salary_from: r && r.from_month !== BASE_MONTH ? r.from_month : '',
+            });
+          }));
+      });
     });
   });
 }
@@ -230,11 +263,39 @@ exports.setActiveMdl = function (data, callback) {
   });
 };
 
+// Set a monthly salary from a month on (data.month 'YYYY-MM', this month when
+// not given). Later months that have their own value keep it.
 exports.setSalaryMdl = function (data, callback) {
   var person = parsePerson(data.staff_id), amount = Number(data.monthly_salary);
   if (!person) return callback(null, { status: 400, message: 'Staff not found' });
   if (!isFinite(amount) || amount < 0) return callback(null, { status: 400, message: 'Monthly salary must be 0 or more' });
   amount = Math.round(amount * 100) / 100;
+  var month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(data.month || '')) ? String(data.month) : todayIST().slice(0, 7);
+  var current = person.type === 'driver'
+    ? 'SELECT d.id, COALESCE(v.monthly_salary, 0) AS amt FROM driver_register d LEFT JOIN van_driver_salary v ON v.driver_id = d.id WHERE d.id = ? AND d.d_in = 0'
+    : 'SELECT id, COALESCE(monthly_salary, 0) AS amt FROM staff_register WHERE id = ? AND d_in = 0';
+  sqldb.query(current + '; SELECT COUNT(*) AS n FROM monthly_salary_rates WHERE person_type = ? AND person_id = ?', [person.id, person.type, person.id], function (err, res) {
+    if (err) return callback(err);
+    var who = res[0] && res[0][0];
+    if (!who) return callback(null, { status: 404, message: person.type === 'driver' ? 'Van driver not found' : 'Staff not found' });
+    // The first month ever set: the months before it keep the value they had.
+    var base = !Number(res[1][0].n) && Number(who.amt) > 0 && month > BASE_MONTH ? [[person.type, person.id, BASE_MONTH, Number(who.amt)]] : [];
+    sqldb.query('INSERT INTO monthly_salary_rates (person_type, person_id, from_month, amount) VALUES ? ON DUPLICATE KEY UPDATE amount = VALUES(amount)',
+      [base.concat([[person.type, person.id, month, amount]])], function (iErr) {
+        if (iErr) return callback(iErr);
+        // The person's own column follows the latest month set.
+        sqldb.query('SELECT amount FROM monthly_salary_rates WHERE person_type = ? AND person_id = ? ORDER BY from_month DESC LIMIT 1', [person.type, person.id], function (lErr, latest) {
+          if (lErr) return callback(lErr);
+          writeSalaryColumn(person, Number(latest[0].amount), function (wErr, out) {
+            if (wErr || out.status !== 200) return callback(wErr, out);
+            callback(null, { status: 200, message: 'Monthly salary saved from ' + moment(month + '-01').format('MMM YYYY') + ' onward' });
+          });
+        });
+      });
+  });
+};
+
+function writeSalaryColumn(person, amount, callback) {
   if (person.type === 'driver') {
     return sqldb.query('INSERT INTO van_driver_salary (driver_id, monthly_salary) SELECT id, ? FROM driver_register WHERE id = ? AND d_in = 0 ON DUPLICATE KEY UPDATE monthly_salary = VALUES(monthly_salary)', [amount, person.id], function (err, res) {
       if (err) return callback(err);

@@ -74,3 +74,13 @@ export function recentMonths(): Period[] {
   }
   return out
 }
+
+/** Under a month's salary box: where its value comes from. A salary holds from
+ *  the month it was set until it is set again (monthly_salary_rates). */
+export function salaryFromNote(from: unknown, month: string): string {
+  const f = String(from ?? '')
+  if (!/^\d{4}-\d{2}$/.test(f)) return ''
+  if (f === month) return 'Set for this month'
+  const [y, m] = f.split('-').map(Number)
+  return `Carried from ${new Date(y, m - 1, 1).toLocaleString('en-IN', { month: 'short' })} ${y}`
+}

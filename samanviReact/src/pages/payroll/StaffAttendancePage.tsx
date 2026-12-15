@@ -7,7 +7,7 @@ import { GlassCard, Button, Select, Label, Input, DataTable, Badge, PageHeader, 
 import type { Column } from '@/components/shared'
 import { payrollService } from '@/services/payroll.service'
 import { formatDate, formatDateTime, todayISO } from '@/lib/utils'
-import { recentMonths, periodDates } from '@/lib/payPeriod'
+import { recentMonths, periodDates, salaryFromNote } from '@/lib/payPeriod'
 
 // Pay Roll > Staff Attendance. Every staff member and van driver (VD), marked
 // Present or Absent for the day; every day is a working day. The register tab
@@ -169,7 +169,7 @@ export default function StaffAttendancePage() {
     setCells([{ r, d, status: cur === '' ? 'Present' : cur === 'Present' ? 'Absent' : '' }])
   }
   const { mutate: saveSalary } = useMutation({
-    mutationFn: (v: { staff_id: string; monthly_salary: number }) => payrollService.setStaffMonthlySalary(v),
+    mutationFn: (v: { staff_id: string; monthly_salary: number }) => payrollService.setStaffMonthlySalary({ ...v, month: period.fromdate.slice(0, 7) }),
     onSuccess: (res) => {
       if (res?.status !== 200) { toast.error(res?.message || 'Failed to save salary'); return }
       toast.success(res.message || 'Saved')
@@ -200,9 +200,12 @@ export default function StaffAttendancePage() {
     {
       label: 'Monthly Salary (₹)', key: 'monthly_salary', align: 'right',
       render: (v, r: any) => (
-        <Input type="number" min={0} className="h-9 w-28 text-right" value={salaryEdits[r.staff_id] ?? String(Number(v) || '')} placeholder="0"
-          onChange={(e) => setSalaryEdits((prev) => ({ ...prev, [r.staff_id]: e.target.value }))}
-          onBlur={() => commitSalary(r)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+        <div className="inline-flex flex-col items-end">
+          <Input type="number" min={0} className="h-9 w-28 text-right" value={salaryEdits[r.staff_id] ?? String(Number(v) || '')} placeholder="0"
+            onChange={(e) => setSalaryEdits((prev) => ({ ...prev, [r.staff_id]: e.target.value }))}
+            onBlur={() => commitSalary(r)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+          {salaryFromNote(r.salary_from, period.fromdate.slice(0, 7)) && <span className="text-[10px] text-slate-400 mt-0.5 whitespace-nowrap">{salaryFromNote(r.salary_from, period.fromdate.slice(0, 7))}</span>}
+        </div>
       ),
     },
     {
