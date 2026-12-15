@@ -5952,7 +5952,10 @@ exports.bulkCreateTripsNow = function (trip_date, rows, userId, usrNm, callback)
         then();
       });
     };
-    byInactive(function () { byVanRules(function () { byService(function () { byDriver(function () { byBus(next); }); }); }); });
+    // Every van service is saved as a trip of its own (byDriver is no longer
+    // run): a driver may change vans between services, and merged services
+    // could not be edited one at a time.
+    byInactive(function () { byVanRules(function () { byService(function () { byBus(next); }); }); });
   };
   var merged = 0, mergedInto = [];
   var summary = function (inserted) {
