@@ -93,11 +93,13 @@ exports.sheetRows = function (month, callback) {
       vanTrips(ids, dates, function (tErr, trips) {
         if (tErr) return callback(tErr);
         callback(null, people.map(function (p) {
-          var pay = payFor(p, dates.days, p.days, p.person_type === 'driver' ? trips[String(p.person_id)] : null, perDay);
+          // A van driver's own trips a day (Masters > Staff) before the Duty Rates default.
+          var need = p.person_type === 'driver' && Number(p.trips_per_day) > 0 ? Number(p.trips_per_day) : perDay;
+          var pay = payFor(p, dates.days, p.days, p.person_type === 'driver' ? trips[String(p.person_id)] : null, need);
           return Object.assign({
             person_type: p.person_type, person_id: p.person_id, id_number: p.id_number || '', name: p.name || '', dl_name: p.dl_name || '',
             designation: p.designation || '', is_van: p.person_type === 'driver', monthly_salary: Number(p.monthly_salary) || 0,
-            days_in_month: dates.days, trips_per_day: perDay,
+            days_in_month: dates.days, trips_per_day: need,
           }, pay, { rate: pay.per_day, totalduties: pay.present_days });
         }), dates);
       });

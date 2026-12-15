@@ -22,6 +22,15 @@ interface Mark { status: Status | ''; remarks: string }
 const rupees = (v: unknown) => `₹${Number(v ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 const TABS = ['Daily Attendance', 'Attendance Register']
 
+// An inactive person (Masters > Staff) is listed only where a day is already marked.
+const inactiveTag = (r: any) => r.is_active === false
+  ? <span className="ml-2 align-middle text-[10px] font-bold uppercase rounded bg-slate-200 text-slate-600 px-1.5 py-0.5">Inactive</span>
+  : null
+// Van drivers only: their own trips a day from Masters > Staff, else the Duty Rates default.
+const tripsPerDayCell = (v: unknown, r: any) => r.person_type !== 'driver' || !v
+  ? <span className="text-slate-300">—</span>
+  : <span title={r.trips_per_day_own ? 'Set on Masters > Staff' : 'Default from Duty Rates'}><span className="font-bold text-blue-700">{String(v)}</span>{!r.trips_per_day_own && <span className="ml-1 text-[10px] text-slate-400">default</span>}</span>
+
 export default function StaffAttendancePage() {
   const qc = useQueryClient()
   const today = todayISO()
@@ -92,8 +101,9 @@ export default function StaffAttendancePage() {
   const dayColumns: Column[] = [
     { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
     { label: 'Staff ID', key: 'id_number', filterable: true, render: (v) => <span className="font-mono text-xs text-slate-600">{String(v || '—')}</span> },
-    { label: 'Name', key: 'name', filterable: true, render: (v) => <span className="font-bold text-slate-800">{String(v ?? '—')}</span> },
+    { label: 'Name', key: 'name', filterable: true, render: (v, r: any) => <span className="font-bold text-slate-800">{String(v ?? '—')}{inactiveTag(r)}</span> },
     { label: 'Designation', key: 'designation', filterable: true, render: (v) => v ? <Badge variant="slate">{String(v)}</Badge> : <span className="text-slate-300">—</span> },
+    { label: 'Trips / Day', key: 'trips_per_day', align: 'center', render: (v, r: any) => tripsPerDayCell(v, r) },
     { label: 'Mobile', key: 'mobile', render: (v) => <span className="text-sm text-slate-600">{String(v || '—')}</span> },
     {
       label: 'Attendance', key: '_status', filterable: true,
@@ -186,7 +196,7 @@ export default function StaffAttendancePage() {
 
   const regColumns: Column[] = useMemo(() => [
     { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
-    { label: 'Name', key: 'name', filterable: true, render: (v, r: any) => <div><div className="font-bold text-slate-800 whitespace-nowrap">{String(v ?? '—')}</div><div className="text-[10px] text-slate-400">{r.id_number} · {r.designation || '—'}</div></div> },
+    { label: 'Name', key: 'name', filterable: true, render: (v, r: any) => <div><div className="font-bold text-slate-800 whitespace-nowrap">{String(v ?? '—')}{inactiveTag(r)}</div><div className="text-[10px] text-slate-400">{r.id_number} · {r.designation || '—'}{r.person_type === 'driver' && r.trips_per_day ? ` · ${r.trips_per_day} trips/day` : ''}</div></div> },
     {
       label: 'Monthly Salary (₹)', key: 'monthly_salary', align: 'right',
       render: (v, r: any) => (

@@ -1866,6 +1866,13 @@ exports.addhelperregisterMdl = function (
   });
 };
 
+// Van trips a day for a full day's pay: a whole number 1-20, or null (use the
+// Duty Rates default).
+function tripsPerDay(v) {
+  var n = parseInt(v, 10);
+  return Number.isFinite(n) && n >= 1 && n <= 20 ? n : null;
+}
+
 exports.adddriverregisterMdl = function (
   data,
   adharFront,
@@ -1931,6 +1938,7 @@ exports.adddriverregisterMdl = function (
       // bare 500. NULL is what "not filled in" has to be here.
       dl_dob: data.dl_dob || null,
       dl_linked_mobile: data.dl_linked_mobile || "",
+      trips_per_day: tripsPerDay(data.trips_per_day),
     };
     const QRY_TO_EXEC = `INSERT INTO driver_register SET ?;`;
     if (callback && typeof callback === "function") {
@@ -11733,6 +11741,8 @@ exports.adddrivereditMdl = function (
     updatedby: data.usrnm,
     updateduser_id: data.entryby,
   };
+  // Only when the form sends it: other callers (Excel import) leave it as is.
+  if (data.trips_per_day !== undefined) dta.trips_per_day = tripsPerDay(data.trips_per_day);
 
   // const dta = {
   //     driver_id_number: data.driveridnumber,

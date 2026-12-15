@@ -54,10 +54,12 @@ function parsePerson(key) {
   return m ? { type: m[1] ? 'driver' : 'staff', id: Number(m[2]) } : null;
 }
 
-// Everyone paid monthly: active staff, then active van drivers.
+// Everyone paid monthly: staff, then van drivers (not terminated). is_active
+// says whether they are switched on in Masters > Staff; the attendance screens
+// leave the inactive ones out.
 function listPeople(callback) {
   sqldb.query(`SELECT s.id, s.idNumber AS id_number, COALESCE(NULLIF(TRIM(s.fullName), ''), s.nickName) AS name,
-      s.designation, s.mobile, COALESCE(s.monthly_salary, 0) AS monthly_salary
+      s.designation, s.mobile, COALESCE(s.monthly_salary, 0) AS monthly_salary, COALESCE(s.is_active, 1) AS is_active
     FROM staff_register s WHERE s.d_in = 0 ORDER BY s.fullName`, function (err, staff) {
     if (err) return callback(err);
     sqldb.query(`SELECT d.*, COALESCE(v.monthly_salary, 0) AS van_monthly_salary
@@ -65,13 +67,19 @@ function listPeople(callback) {
       WHERE d.d_in = 0 ORDER BY d.nickname`, function (dErr, drivers) {
       if (dErr) return callback(dErr);
       var isVan = require('./salaryModel').isVanName;
+      require('./mainModel').readDutyRates(function (rErr, rates) {
+      if (rErr) return callback(rErr);
+      var defaultPerDay = Math.max(1, Number(rates && rates.van_trips_per_day) || 4);
       var out = (staff || []).map(function (s) {
-        return { staff_id: s.id, person_type: 'staff', person_id: s.id, id_number: s.id_number, name: s.name, dl_name: '', designation: s.designation, mobile: s.mobile, monthly_salary: s.monthly_salary };
+        return { staff_id: s.id, person_type: 'staff', person_id: s.id, id_number: s.id_number, name: s.name, dl_name: '', designation: s.designation, mobile: s.mobile, monthly_salary: s.monthly_salary, is_active: Number(s.is_active) !== 0, trips_per_day: null };
       });
       (drivers || []).filter(function (d) { return isVan(d.nickname, d.driver_name); }).forEach(function (d) {
-        out.push({ staff_id: 'd' + d.id, person_type: 'driver', person_id: d.id, id_number: d.driver_id_number, name: String(d.nickname || d.driver_name || '').trim(), dl_name: d.driver_name || '', designation: 'Van Driver', mobile: d.mobile_number || '', monthly_salary: d.van_monthly_salary });
+        out.push({ staff_id: 'd' + d.id, person_type: 'driver', person_id: d.id, id_number: d.driver_id_number, name: String(d.nickname || d.driver_name || '').trim(), dl_name: d.driver_name || '', designation: 'Van Driver', mobile: d.mobile_number || '', monthly_salary: d.van_monthly_salary, is_active: d.is_active == null || Number(d.is_active) !== 0,
+          // Their own trips a day from Masters > Staff, else the Duty Rates default.
+          trips_per_day: Number(d.trips_per_day) > 0 ? Number(d.trips_per_day) : defaultPerDay, trips_per_day_own: Number(d.trips_per_day) > 0 });
       });
       callback(null, out);
+      });
     });
   });
 }
@@ -91,7 +99,8 @@ function userName(auth, cb) {
   });
 }
 
-// Active staff and van drivers with their mark for one day.
+// Active staff and van drivers with their mark for one day. An inactive person
+// is listed only when they already have a mark that day.
 exports.dayMdl = function (data, callback) {
   var date = String(data.date || '');
   if (!isDate(date)) return callback(null, { status: 400, message: 'Pick a date' });
@@ -101,7 +110,7 @@ exports.dayMdl = function (data, callback) {
       if (aErr) return callback(aErr);
       var by = {};
       (marks || []).forEach(function (m) { by[m.person_type + '|' + m.staff_id] = m; });
-      callback(null, { status: 200, data: people.map(function (p) {
+      callback(null, { status: 200, data: people.filter(function (p) { return p.is_active || by[p.person_type + '|' + p.person_id]; }).map(function (p) {
         var m = by[p.person_type + '|' + p.person_id] || {};
         return Object.assign({}, p, { status: m.status || null, remarks: m.remarks || null, marked_by_name: m.marked_by_name || null, marked_at: m.marked_at || null });
       }) });
@@ -189,7 +198,10 @@ function registerRows(from, to, callback) {
       if (aErr) return callback(aErr);
       var by = {};
       (marks || []).forEach(function (m) { var k = m.person_type + '|' + m.staff_id; (by[k] = by[k] || {})[m.d] = m.status; });
-      callback(null, people.map(function (p) { return Object.assign({}, p, { days: by[p.person_type + '|' + p.person_id] || {} }); }));
+      // An inactive person stays in only for a range where they have marks, so
+      // the days already marked are still seen and paid.
+      callback(null, people.filter(function (p) { return p.is_active || by[p.person_type + '|' + p.person_id]; })
+        .map(function (p) { return Object.assign({}, p, { days: by[p.person_type + '|' + p.person_id] || {} }); }));
     });
   });
 }
@@ -202,6 +214,19 @@ exports.registerMdl = function (data, callback) {
   registerRows(from, to, function (err, rows) {
     if (err) return callback(err);
     callback(null, { status: 200, data: rows });
+  });
+};
+
+// Masters > Staff: switch a staff member, driver or helper Active / Inactive.
+exports.setActiveMdl = function (data, callback) {
+  var table = { staff: 'staff_register', driver: 'driver_register', helper: 'helper_register' }[String(data.staff_type || '')];
+  var id = Number(data.id);
+  if (!table || !Number.isSafeInteger(id) || id <= 0) return callback(null, { status: 400, message: 'Person not found' });
+  var on = data.is_active === true || data.is_active === 1 || data.is_active === '1' ? 1 : 0;
+  sqldb.query('UPDATE ' + table + ' SET is_active = ? WHERE id = ? AND d_in = 0', [on, id], function (err, res) {
+    if (err) return callback(err);
+    if (!res || !res.affectedRows) return callback(null, { status: 404, message: 'Person not found' });
+    callback(null, { status: 200, message: on ? 'Marked Active' : 'Marked Inactive' });
   });
 };
 

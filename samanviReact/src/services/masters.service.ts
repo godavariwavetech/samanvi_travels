@@ -113,6 +113,8 @@ export const mastersService = {
   // ── Terminate / Rejoin ───────────────────────────────────
   terminateStaff: (data: unknown) => api.post('/terminatestaff', securePayload(data)).then((r) => r.data),
   rejoinStaff: (data: unknown) => api.post('/rejoinstaff', securePayload(data)).then((r) => r.data),
+  // Active / Inactive on the registers; inactive people are left off Staff Attendance.
+  setPersonActive: (data: { id: number; staff_type: string; is_active: boolean }) => api.post('/setpersonactive', data).then((r) => r.data),
   getTerminatedStaff: () => api.get('/getterminatedstaff').then((r) => r.data),
 
   // ── Drivers ──────────────────────────────────────────────

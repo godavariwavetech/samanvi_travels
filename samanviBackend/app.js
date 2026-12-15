@@ -314,6 +314,13 @@ ensureColumn('tyre_retread_log', 'cost', '`cost` DECIMAL(10,2) DEFAULT 0');
 ensureColumn('tyre_position_log', 'voucher_number', '`voucher_number` VARCHAR(30) DEFAULT NULL');
 ensureColumn('staff_register', 'dob', '`dob` DATE NULL');
 ensureColumn('staff_register', 'address', '`address` TEXT NULL');
+// Active / Inactive on the registers (Masters > Staff): an inactive person stays
+// on the register but is left off Staff Attendance. trips_per_day = the van
+// trips a day a van driver must do for a full day's pay (blank = Duty Rates).
+ensureColumn('staff_register', 'is_active', '`is_active` TINYINT(1) NOT NULL DEFAULT 1');
+ensureColumn('driver_register', 'is_active', '`is_active` TINYINT(1) NOT NULL DEFAULT 1');
+ensureColumn('helper_register', 'is_active', '`is_active` TINYINT(1) NOT NULL DEFAULT 1');
+ensureColumn('driver_register', 'trips_per_day', '`trips_per_day` INT NULL');
 
 // Older Staff records were created before the backend started generating
 // S#### IDs, so their idNumber is an empty string. Fill only missing IDs,

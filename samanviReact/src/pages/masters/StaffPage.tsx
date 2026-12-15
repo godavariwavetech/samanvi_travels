@@ -345,6 +345,7 @@ const emptyDriver = {
   dldateofbirth: '', drivinglicense_joining_date: '', transportoneissuedate: '',
   transportvalidityfrom: '', transportvalidityto: '', remarks: '', address: '',
   dl_issued_by: '', dl_dob: '', dl_linked_mobile: '',
+  trips_per_day: '',
 }
 
 const emptyHelper = {
@@ -562,6 +563,7 @@ export default function StaffPage() {
       dldateofbirth: toDateInput(row.dldateofbirth), drivinglicense_joining_date: toDateInput(row.drivinglicense_joining_date), transportoneissuedate: toDateInput(row.transportoneissuedate),
       transportvalidityfrom: toDateInput(row.transportvalidityfrom), transportvalidityto: toDateInput(row.transportvalidityto), remarks: row.remarks ?? '', address: row.address ?? '',
       dl_issued_by: row.dl_issued_by ?? '', dl_dob: toDateInput(row.dl_dob), dl_linked_mobile: row.dl_linked_mobile ?? '',
+      trips_per_day: Number(row.trips_per_day) > 0 ? String(row.trips_per_day) : '',
     })
     setDriverImages(emptyDriverImages)
     setEditingDriverRow(row)
@@ -643,6 +645,21 @@ export default function StaffPage() {
       else toast.error('Failed to rejoin')
     },
     onError: () => toast.error('Server error'),
+  })
+
+  // Active / Inactive: an inactive person stays on the register but is left
+  // off Staff Attendance.
+  const { mutate: setActive, isPending: settingActive } = useMutation({
+    mutationFn: (v: { id: number; staff_type: string; is_active: boolean }) => mastersService.setPersonActive(v),
+    onSuccess: (res) => {
+      if (res.status === 200) {
+        toast.success(res.message ?? 'Saved')
+        qc.invalidateQueries({ queryKey: ['active-staff'] })
+        qc.invalidateQueries({ queryKey: ['drivers'] })
+        qc.invalidateQueries({ queryKey: ['active-helpers'] })
+      } else toast.error(res.message ?? 'Failed')
+    },
+    onError: (e) => toast.error(serverError(e)),
   })
 
   const handleTypeChange = (type: string) => {
@@ -863,6 +880,24 @@ export default function StaffPage() {
     ),
   })
 
+  const mkStatusCol = (staffType: string): Column => ({
+    label: 'Status', key: '_status', align: 'center', filterable: true,
+    filterOptions: [{ label: 'Active', value: 'Active' }, { label: 'Inactive', value: 'Inactive' }],
+    render: (v: unknown, row: any) => {
+      const on = v !== 'Inactive'
+      return (
+        <button type="button" disabled={settingActive} title={on ? 'Click to mark Inactive' : 'Click to mark Active'}
+          onClick={() => setActive({ id: Number(row.id), staff_type: staffType, is_active: !on })}
+          className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-bold border transition-colors disabled:opacity-60 ${on ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100' : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'}`}>
+          <span className={`relative inline-block w-7 h-4 rounded-full transition-colors ${on ? 'bg-emerald-500' : 'bg-slate-300'}`}>
+            <span className={`absolute top-0.5 w-3 h-3 rounded-full bg-white shadow transition-all ${on ? 'left-3.5' : 'left-0.5'}`} />
+          </span>
+          {on ? 'Active' : 'Inactive'}
+        </button>
+      )
+    },
+  })
+
   const slNoCol: Column = { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _row, i) => <span className="text-sm text-slate-500">{i + 1}</span> }
 
   // Table column definitions matching Angular
@@ -874,6 +909,8 @@ export default function StaffPage() {
     { label: 'DL Name', key: 'driver_name', filterable: true, render: (v) => <span className="font-semibold">{String(v ?? '—')}</span> },
     { label: 'DL Number', key: 'dl_number', filterable: true },
     { label: 'Transport Valid To', key: 'transportvalidityto', render: (v) => <span className="text-sm">{fmtDMY(v)}</span> },
+    { label: 'Trips / Day', key: 'trips_per_day', align: 'center', render: (v) => Number(v) > 0 ? <span className="font-bold text-blue-700">{String(v)}</span> : <span className="text-slate-300" title="Duty Rates default">—</span> },
+    mkStatusCol('driver'),
     mkTerminateBtn('driver'),
   ]
   const staffCols: Column[] = [
@@ -882,6 +919,7 @@ export default function StaffPage() {
     { label: 'Full Name', key: 'fullName', filterable: true, render: (v) => <span className="font-semibold">{String(v ?? '—')}</span> },
     { label: 'Mobile', key: 'mobile', filterable: true },
     { label: 'Designation', key: 'designation', filterable: true, render: (v) => <Badge variant="info">{String(v ?? '—')}</Badge> },
+    mkStatusCol('staff'),
     mkTerminateBtn('staff'),
   ]
   const helperCols: Column[] = [
@@ -890,6 +928,7 @@ export default function StaffPage() {
     { label: 'Aadhar Name', key: 'helper_name', filterable: true, render: (v) => <span className="font-semibold">{String(v ?? '—')}</span> },
     { label: 'Mobile Number', key: 'mobile_number', filterable: true },
     { label: 'Aadhar Number', key: 'adhar_number', filterable: true },
+    mkStatusCol('helper'),
     mkTerminateBtn('helper'),
   ]
   const terminatedCols: Column[] = [
@@ -902,11 +941,12 @@ export default function StaffPage() {
     { label: 'Action', key: 'id', render: (_, row: any) => <Button variant="success" size="sm" onClick={() => rejoin(row)}><RotateCcw className="w-3.5 h-3.5" /> Rejoin</Button> },
   ]
 
-  const currentData = dataType === 'Driver' ? driverList
-    : dataType === 'Staff' ? staffList
-    : dataType === 'Helper' ? helperList
+  const withStatus = (list: any[]) => list.map((r) => ({ ...r, _status: Number(r.is_active ?? 1) === 0 ? 'Inactive' : 'Active' }))
+  const currentData = dataType === 'Driver' ? withStatus(driverList)
+    : dataType === 'Staff' ? withStatus(staffList)
+    : dataType === 'Helper' ? withStatus(helperList)
     : dataType === 'Terminated' ? terminatedList
-    : staffList
+    : withStatus(staffList)
   const currentLoading = dataType === 'Driver' ? loadDrivers
     : dataType === 'Helper' ? loadHelpers
     : dataType === 'Terminated' ? loadTerminated
@@ -1024,6 +1064,8 @@ export default function StaffPage() {
                     <div><Label>DL Number <span className="text-red-500">*</span></Label><Input value={driverForm.dl_number} onChange={df('dl_number')} /></div>
                     <div><Label>DL Date of Birth</Label><DateSelect max={today} value={driverForm.dl_dob} onChange={df('dl_dob')} /></div>
                     <div><Label>DL Linked Mobile Number</Label><Input inputMode="numeric" maxLength={10} value={driverForm.dl_linked_mobile} onChange={digitsOnly(setDriverForm, 'dl_linked_mobile', 10)} /></div>
+                    <div><Label>Trips per Day (van drivers)</Label><Input inputMode="numeric" maxLength={2} value={driverForm.trips_per_day} placeholder="Blank = Duty Rates default"
+                      onChange={(e) => setDriverForm((f) => ({ ...f, trips_per_day: e.target.value.replace(/\D/g, '').slice(0, 2) }))} /></div>
                     <div><Label>DL Issue Date <span className="text-red-500">*</span></Label><DateSelect max={today} value={driverForm.drivinglicense_joining_date} onChange={df('drivinglicense_joining_date')} /></div>
                     <div><Label>DL Issued By</Label><Input value={driverForm.dl_issued_by} onChange={df('dl_issued_by')} /></div>
                     <div><Label>DL Expiry Date <span className="text-red-500">*</span></Label><DateSelect value={driverForm.dl_expiry_date} onChange={df('dl_expiry_date')} /></div>
@@ -1176,7 +1218,7 @@ export default function StaffPage() {
             </div>
           )}
           <DataTable
-            title={`${dataType === 'Terminated' ? 'Terminated Staff' : `Active ${dataType}s`} (${currentData.length})`}
+            title={`${dataType === 'Terminated' ? 'Terminated Staff' : `${dataType}s`} (${currentData.length}${dataType === 'Terminated' ? '' : `, ${currentData.filter((r: any) => r._status === 'Active').length} active`})`}
             columns={currentCols}
             data={currentData}
             loading={currentLoading}
