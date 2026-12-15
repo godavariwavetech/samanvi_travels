@@ -3503,6 +3503,9 @@ function tripcreatedNow(req, res, data) {
       // error, and nothing was written, so the expense-row cascade below must
       // not run either; the screen names the trip that has the bus.
       if (results && results.conflict) { res.send({ status: 409, msg: results.conflict }); return; }
+      // A van service moved off its trip, or a trip that joined the driver's
+      // other trip on that van: unfiled trips, so no expense rows to carry it.
+      if (results && results.regrouped) { res.send({ status: 200, data: results, msg: results.msg }); return; }
       if (data.type == "edit") {
         console.log("edited Stareted");
         appmdl.updatetripcreated(data, function (err, results) {

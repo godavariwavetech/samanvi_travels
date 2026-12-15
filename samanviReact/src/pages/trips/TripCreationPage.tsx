@@ -259,6 +259,10 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
   // form — the fields differ, so it branches on the row's vehicle_type rather
   // than trying to show every column for both.
   const [editRow, setEditRow] = useState<any | null>(null)
+  // The Van grid row the edit was opened from. A driver's services on one van
+  // are one trip; changing the van or driver from a row moves only that row's
+  // service, so the server needs to know which one it is.
+  const [editService, setEditService] = useState<{ id: string; name: string } | null>(null)
   const [editForm, setEditForm] = useState<Record<string, string>>({})
 
   // Data queries
@@ -734,7 +738,8 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editRow])
 
-  const openEdit = (row: any) => {
+  const openEdit = (row: any, service?: { id: string; name: string }) => {
+    setEditService(service && vanTripCount(row) > 1 ? service : null)
     setEditRow(row)
     setEditForm({
       trip_run_status: String(row.trip_run_status ?? 'Running'),
@@ -819,7 +824,8 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
       const payload: Record<string, unknown> = isVan
         ? { ...common, hirer_name: editHirerActive ? editForm.hirer_name : '', phone_number: editHirerActive ? editForm.phone_number : '', line_code: editForm.line_code,
             opt_driver1_mobile: !dropDriver && isOptingName(editForm.driver1_name) ? editForm.opt_driver1_mobile : '',
-            booking_amount: editAmountActive ? editForm.booking_amount : '' }
+            booking_amount: editAmountActive ? editForm.booking_amount : '',
+            ...(editService ? { edit_service_no_id: editService.id } : {}) }
         : { ...common, up_down: editForm.up_down,
             driver2_id: editForm.driver2_id, driver2_name: editForm.driver2_name,
             opt_driver2_id: editForm.opt_driver2_id, opt_driver2_name: editForm.opt_driver2_name,
@@ -835,13 +841,15 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
     },
     onSuccess: ({ res, payload }: { res: any; payload: Record<string, unknown> }) => {
       if (res?.status === 200 || res?.status === undefined) {
-        toast.success('Trip updated')
+        toast.success(res?.msg ?? 'Trip updated')
         // The full trip list is several MB, and waiting for it to download
         // again is what made every save slow. The saved values go straight into
         // the list on screen and the form closes; the list then refreshes
         // behind it (refetchType 'all' so it also runs after this component
         // unmounts in the embedded edit).
-        qc.setQueryData(['trips'], (old: any) => Array.isArray(old?.data)
+        // A van service moved to another trip changes more than this row, so
+        // only the refetch below can show it.
+        if (!res?.data?.regrouped) qc.setQueryData(['trips'], (old: any) => Array.isArray(old?.data)
           ? { ...old, data: old.data.map((t: any) => String(t.id) === String(payload.id) ? { ...t, ...payload } : t) } : old)
         void qc.invalidateQueries({ queryKey: ['trips'], refetchType: 'all' }).catch(() => {})
         qc.invalidateQueries({ queryKey: ['trip-expenses'] })
@@ -1038,7 +1046,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                                 <td className="py-2 px-3">
                                   {!tripLocked(existing) && <button
                                     type="button"
-                                    onClick={() => openEdit(existing)}
+                                    onClick={() => openEdit(existing, { id: String(r.id), name: String(r.serviceNo ?? '') })}
                                     title="Edit this trip"
                                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-600 bg-blue-50 border border-blue-100 hover:bg-blue-100 transition-colors"
                                   >
@@ -1410,6 +1418,11 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                       {editRow.trip_date ? ' · ' + formatDate(editRow.trip_date) : ''}
                       {editRow.service_no ? ' · ' + editRow.service_no : ''}
                     </p>
+                    {editService && (
+                      <p className="text-xs text-amber-700 mt-0.5">
+                        Changing the van, driver or status moves only {editService.name || 'this service'} off this trip; its other services stay as they are.
+                      </p>
+                    )}
                   </div>
                 </div>
                 <button onClick={() => setEditRow(null)} className="text-slate-400 hover:text-red-500 transition-colors">
