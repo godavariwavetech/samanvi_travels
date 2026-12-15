@@ -1896,8 +1896,6 @@ export default function TripExpensesPage() {
     },
     { label: 'Service For', key: 'trip_for', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
     { label: 'Line Code', key: '_line', filterable: true, render: (_v, r: any) => <LineCodeChips codes={tripLineCodeList(r)} /> },
-    // Pick/Drop is set on the van's service route (Masters > Service Routes).
-    { label: 'Pick/Drop', key: 'pick_drop', filterable: true, render: (v) => v ? <span className="capitalize">{String(v)}</span> : <span className="text-slate-300">—</span> },
     {
       label: 'Driver', key: 'driver1_name', filterable: true,
       render: (v, r: any) => (

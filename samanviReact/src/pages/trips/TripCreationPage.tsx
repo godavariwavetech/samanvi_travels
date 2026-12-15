@@ -14,7 +14,7 @@ import { accountingService } from '@/services/accounting.service'
 import { balStr, balCls, signedBalance } from '@/lib/ledgerFormat'
 import { useCanReviseApproved } from '@/lib/approvedEditors'
 import { VanTripCounts } from './VanTripCounts'
-import { lineCodeWithStart, tripDrivers, tripLineCodes, tripLineCodeList, vanTripCount } from '@/lib/tripDrivers'
+import { lineCodeWithStart, pickDropLabel, tripDrivers, tripLineCodes, tripLineCodeList, vanTripCount } from '@/lib/tripDrivers'
 import { LineCodeChips } from '@/components/shared/LineCodeChips'
 
 const today = todayISO()
@@ -111,8 +111,6 @@ const makeColumns = (hireBusNos: Set<string>, kind: 'Bus' | 'Van'): Column[] => 
   { label: 'Service For', key: 'trip_for', filterable: true, render: dashOr },
   { label: 'Line Code', key: '_line', filterable: true, render: (_v, r: any) => <LineCodeChips codes={tripLineCodeList(r)} /> },
   { label: 'No. of Trips', key: '_trips', align: 'center', filterable: true, render: (v) => <span className="font-bold text-blue-700">{String(v ?? 0)}</span> },
-  // Set on the van's service route (Masters > Service Routes).
-  { label: 'Pick/Drop', key: 'pick_drop', filterable: true, render: (v) => String(v ?? '').trim() ? <span className="capitalize">{String(v)}</span> : dashOr(v) },
   {
     label: 'Driver', key: 'driver1_name', filterable: true,
     render: (v, r: any) => (
@@ -992,9 +990,8 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                         <tr className="sticky top-0 z-10 text-left text-xs font-bold text-white uppercase tracking-wider bg-blue-600">
                           <th className="py-2.5 px-3 w-12">Sl.No</th>
                           <th className="py-2.5 px-3 w-40">Svc No</th>
-                          <th className="py-2.5 px-3 w-72">Line Code (Start)</th>
+                          <th className="py-2.5 px-3 w-80">Line Code (Start) · Pick/Drop</th>
                           <th className="py-2.5 px-3 w-24 text-center" title="Trips this row's driver does that day: one per service">No. of Trips</th>
-                          <th className="py-2.5 px-3 w-28">Pick/Drop</th>
                           <th className="py-2.5 px-3 w-40">From</th>
                           <th className="py-2.5 px-3 w-32">Status</th>
                           <th className="py-2.5 px-3 w-52">Van No</th>
@@ -1009,12 +1006,12 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                       </thead>
                       <tbody>
                         {vanRoutes.length === 0 ? (
-                          <tr><td colSpan={15} className="py-6 text-center text-sm text-slate-400">
+                          <tr><td colSpan={14} className="py-6 text-center text-sm text-slate-400">
                             No Van service routes found — add one under Masters → Service Routes (Van tab) first.
                           </td></tr>
                         ) : vanRoutes.map((r, i) => {
                           const existing = existingByRoute[String(r.id)]
-                          const pickDrop = r.trip_type || '—'
+                          const pickDrop = pickDropLabel(r.trip_type)
                           const from = r.start_boarding_point || r.fromCity || '—'
                           if (existing) {
                             const wasHired = isHireBus(existing.bus_no)
@@ -1022,9 +1019,8 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                               <tr key={r.id} className="border-b border-slate-100 bg-emerald-50/40">
                                 <td className="py-2 px-3 text-slate-500">{i + 1}</td>
                                 <td className="py-2 px-3 font-semibold text-slate-700">{r.serviceNo}{roadServiceChip(r.id)}</td>
-                                <td className="py-2 px-3 text-slate-600 text-xs">{lineCodeWithStart(String(existing.line_code ?? '').split(',').some((c: string) => c.trim() === r.line_code) ? r.line_code : existing.line_code || r.line_code, r.start_boarding_point || r.fromCity) || '—'}</td>
+                                <td className="py-2 px-3 text-slate-600 text-xs">{lineCodeWithStart(String(existing.line_code ?? '').split(',').some((c: string) => c.trim() === r.line_code) ? r.line_code : existing.line_code || r.line_code, r.start_boarding_point || r.fromCity) || '—'}{pickDrop ? ` · ${pickDrop}` : ''}</td>
                                 <td className="py-2 px-3 text-center font-bold text-blue-700">{vanTripCount(existing)}</td>
-                                <td className="py-2 px-3 text-slate-600 text-xs capitalize">{pickDrop}</td>
                                 <td className="py-2 px-3 text-slate-600 text-xs">{from}</td>
                                 <td className="py-2 px-3"><div className="flex items-center gap-1.5 flex-wrap"><Badge variant="success">Created</Badge>{runStatusBadge(existing.trip_run_status)}</div></td>
                                 <td className={`py-2 px-3 font-medium ${wasHired ? 'text-amber-700' : ''}`}>{existing.bus_no || '—'}</td>
@@ -1079,13 +1075,12 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                                 <div className="flex items-center gap-2"><div className="w-44 shrink-0">
                                 <MasterListPicker panelId={`van-line-code-panel-${r.id}`} queryKey="line-codes" queryFn={() => mastersService.getLineCodes()}
                                   valueKey="line_code" value={row.line_code || r.line_code || ''} onChange={(v) => updateVanRow(r.id, { line_code: v })} placeholder="Select" />
-                                </div>{(r.start_boarding_point || r.fromCity) && <span className="text-xs text-slate-500 whitespace-nowrap" title={r.start_boarding_point || r.fromCity}>{lineCodeWithStart('', r.start_boarding_point || r.fromCity)}</span>}</div>
+                                </div>{(r.start_boarding_point || r.fromCity) && <span className="text-xs text-slate-500 whitespace-nowrap" title={r.start_boarding_point || r.fromCity}>{lineCodeWithStart('', r.start_boarding_point || r.fromCity)}</span>}{pickDrop && <span className="text-xs text-slate-500 whitespace-nowrap">· {pickDrop}</span>}</div>
                               </td>
                               <td className="py-2 px-3 text-center font-bold text-blue-700 leading-[2.75rem]">{halted ? 0 : 1}</td>
-                              {/* Pick/Drop and From are the service number's own trip
-                                  type and first boarding point — shown, not re-entered,
+                              {/* From is the service number's own first boarding point
+                                  (Pick/Drop sits by the line code) — shown, not re-entered,
                                   so a row can never disagree with its service master. */}
-                              <td className="py-2 px-3 text-sm text-slate-600 capitalize">{pickDrop}</td>
                               <td className="py-2 px-3 text-sm text-slate-600">{from}</td>
                               <td className="py-2 px-3">
                                 <select

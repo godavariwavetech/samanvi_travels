@@ -10,6 +10,11 @@ export function lineCodeWithStart(code: unknown, start: unknown): string {
   const c = String(code ?? '').trim(), s = String(start ?? '').trim().slice(0, 10).trim()
   return c && s ? `${c} (${s})` : c || (s ? `(${s})` : '')
 }
+/** A van service's trip type ('pickup' / 'drop') as it reads beside a line code. */
+export function pickDropLabel(tripType: unknown): string {
+  const t = String(tripType ?? '').trim()
+  return /^pick/i.test(t) ? 'Pick' : /^drop/i.test(t) ? 'Drop' : ''
+}
 /** A van trip's line codes, each with its service number in front, and the start
  *  and Pick/Drop of the service that used it behind (van_stops from the server:
  *  "code|start|service|trip_type" per service, '~' between):
@@ -28,7 +33,7 @@ export function tripLineCodeList(t: any): string[] {
     const code = codes.includes(own) ? own : codes.length === 1 ? codes[0] : own
     used.add(code)
     const withStart = lineCodeWithStart(code, start)
-    const pickDrop = /^pick/i.test(tripType.trim()) ? 'Pick' : /^drop/i.test(tripType.trim()) ? 'Drop' : ''
+    const pickDrop = pickDropLabel(tripType)
     const base = service.trim() && withStart ? `${service.trim()} · ${withStart}` : withStart
     const label = base && pickDrop ? `${base} · ${pickDrop}` : base
     if (label && !out.includes(label)) out.push(label)
