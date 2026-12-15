@@ -10,9 +10,10 @@ export function lineCodeWithStart(code: unknown, start: unknown): string {
   const c = String(code ?? '').trim(), s = String(start ?? '').trim().slice(0, 10).trim()
   return c && s ? `${c} (${s})` : c || (s ? `(${s})` : '')
 }
-/** A van trip's line codes, each with its service number in front and the start
- *  of the service that used it behind (van_stops from the server:
- *  "code|start|service" per service, '~' between). */
+/** A van trip's line codes, each with its service number in front, and the start
+ *  and Pick/Drop of the service that used it behind (van_stops from the server:
+ *  "code|start|service|trip_type" per service, '~' between):
+ *  "FXV-23 · FLC-IN4110 (Gachibowli) · Pick". */
 export function tripLineCodes(t: any): string {
   return tripLineCodeList(t).join(', ')
 }
@@ -21,13 +22,15 @@ export function tripLineCodeList(t: any): string[] {
   const codes = String(t?.line_code ?? '').split(',').map((x) => x.trim()).filter(Boolean)
   const used = new Set<string>(), out: string[] = []
   String(t?.van_stops ?? '').split('~').filter(Boolean).forEach((stop) => {
-    const [ownRaw = '', start = '', service = ''] = stop.split('|')
+    const [ownRaw = '', start = '', service = '', tripType = ''] = stop.split('|')
     const own = ownRaw.trim()
     // The code saved on the trip wins over the service's own (it can be changed per trip).
     const code = codes.includes(own) ? own : codes.length === 1 ? codes[0] : own
     used.add(code)
     const withStart = lineCodeWithStart(code, start)
-    const label = service.trim() && withStart ? `${service.trim()} · ${withStart}` : withStart
+    const pickDrop = /^pick/i.test(tripType.trim()) ? 'Pick' : /^drop/i.test(tripType.trim()) ? 'Drop' : ''
+    const base = service.trim() && withStart ? `${service.trim()} · ${withStart}` : withStart
+    const label = base && pickDrop ? `${base} · ${pickDrop}` : base
     if (label && !out.includes(label)) out.push(label)
   })
   codes.forEach((c) => { if (!used.has(c)) out.push(c) })

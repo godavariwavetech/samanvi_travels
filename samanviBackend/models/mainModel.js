@@ -6177,7 +6177,7 @@ exports.gettripceated = function (callback) {
 // A van trip's services as "line code|starting point|service number", '~'
 // between them. Several services share a line code and even a start, so the
 // lists show the service number and the start beside it.
-var VAN_STOPS_SQL = `CASE WHEN t.vehicle_type = 'van' THEN (SELECT GROUP_CONCAT(CONCAT(COALESCE(vs.line_code, ''), '|', REPLACE(COALESCE(NULLIF(TRIM(vs.start_boarding_point), ''), vs.fromCity, ''), '|', '/'), '|', COALESCE(vs.serviceNo, '')) ORDER BY vs.id SEPARATOR '~')
+var VAN_STOPS_SQL = `CASE WHEN t.vehicle_type = 'van' THEN (SELECT GROUP_CONCAT(CONCAT(COALESCE(vs.line_code, ''), '|', REPLACE(COALESCE(NULLIF(TRIM(vs.start_boarding_point), ''), vs.fromCity, ''), '|', '/'), '|', COALESCE(vs.serviceNo, ''), '|', COALESCE(vs.trip_type, '')) ORDER BY vs.id SEPARATOR '~')
     FROM driverone vs WHERE vs.id = t.service_no_id OR vs.id IN (SELECT ms.service_no_id FROM trip_merged_services ms WHERE ms.trip_id = t.id)) END AS van_stops,`;
 exports.gettripceated1Mdl = function (callback) {
   var cntxtDtls = "in gettripceated1Mdl";
