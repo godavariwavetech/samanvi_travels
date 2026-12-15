@@ -663,10 +663,11 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
   }
   // Only services that have no trip for this date yet, so the same van service
   // cannot be booked twice on one day - the rule the bus roster already applies.
-  // One van trip per driver per day: rows with the same driver (a registered
-  // driver by id, an opting driver by mobile) on this date are saved as ONE
-  // trip - the services listed together, amounts added up. The same key the
-  // server merges on (vanDriverKey in mainModel.js).
+  // One trip per driver per van per day: rows with the same driver (a
+  // registered driver by id, an opting driver by mobile) on the same van this
+  // date are saved as ONE trip - the services listed together, amounts added
+  // up. The same driver on another van is a trip of its own. The same key the
+  // server merges on (vanTripKey in mainModel.js).
   const vanDriverKey = (v: { trip_run_status?: string; status?: string; driver1_id?: any; driver_id?: any; driver1_name?: any; driver_name?: any; opt_driver1_mobile?: any; opt_driver_mobile?: any; bus_no?: any }) => {
     const st = String(v.trip_run_status ?? v.status ?? '')
     if (st === 'Halt' || isHireBus(String(v.bus_no ?? ''))) return ''
@@ -675,25 +676,29 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
     const id = String(v.driver1_id ?? v.driver_id ?? '').trim()
     return id && id !== '0' ? `d:${id}` : ''
   }
+  const vanTripKey = (v: Parameters<typeof vanDriverKey>[0]) => {
+    const k = vanDriverKey(v)
+    return k ? `${k}|v:${String(v.bus_no ?? '').trim().toUpperCase()}` : ''
+  }
   // Who each driver is already with this date: a saved van trip, else the
   // first open row (in sheet order) that has them.
   const vanMergeInfo = useMemo(() => {
     const firstByKey: Record<string, { label: string; bus: string; saved: boolean; routeId?: number }> = {}
     Object.values(existingByRoute).forEach((t: any) => {
-      if (String(t.vehicle_type ?? '') !== 'van') return
-      const k = vanDriverKey(t)
+      if (String(t.vehicle_type ?? '') !== 'van' || isRoadService(t.trip_run_status)) return
+      const k = vanTripKey(t)
       if (k && !firstByKey[k]) firstByKey[k] = { label: `${t.c_number ?? ''} (${t.service_no ?? ''})`, bus: String(t.bus_no ?? ''), saved: true }
     })
-    const info: Record<number, { with: string; conflict: boolean }> = {}
+    const info: Record<number, { with: string }> = {}
     vanRoutes.forEach((r) => {
       if (existingByRoute[String(r.id)]) return
       const row = vanRows[r.id]
-      if (!row) return
-      const k = vanDriverKey(row)
+      if (!row || !row.bus_no || isRoadService(row.status)) return
+      const k = vanTripKey(row)
       if (!k) return
       const first = firstByKey[k]
       if (!first) { firstByKey[k] = { label: r.serviceNo, bus: row.bus_no, saved: false, routeId: r.id }; return }
-      info[r.id] = { with: first.label, conflict: !!row.bus_no && !!first.bus && row.bus_no !== first.bus }
+      info[r.id] = { with: first.label }
     })
     return info
   }, [vanRoutes, vanRows, existingByRoute, hireBusNos])
@@ -703,21 +708,21 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
   const vanTripsByKey = useMemo(() => {
     const n: Record<string, number> = {}
     new Set(Object.values(existingByRoute)).forEach((t: any) => {
-      if (String(t.vehicle_type ?? '') !== 'van') return
-      const k = vanDriverKey(t)
+      if (String(t.vehicle_type ?? '') !== 'van' || isRoadService(t.trip_run_status)) return
+      const k = vanTripKey(t)
       if (k) n[k] = (n[k] ?? 0) + vanTripCount(t)
     })
     vanRoutes.forEach((r) => {
       const row = vanRows[r.id]
       if (existingByRoute[String(r.id)] || !row || isRoadService(row.status)) return
-      const k = vanDriverKey(row)
+      const k = vanTripKey(row)
       if (k) n[k] = (n[k] ?? 0) + 1
     })
     return n
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vanRoutes, vanRows, existingByRoute, hireBusNos])
   const readyVanRows = vanRoutes
-    .filter((r) => !existingByRoute[String(r.id)] && vanRowReady(vanRows[r.id]) && !vanMergeInfo[r.id]?.conflict)
+    .filter((r) => !existingByRoute[String(r.id)] && vanRowReady(vanRows[r.id]))
     .map((r) => ({ route: r, row: vanRows[r.id] as VanRow }))
 
   const { mutate: submitVanRows, isPending: submittingVan } = useMutation({
@@ -1122,7 +1127,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                                   valueKey="line_code" value={row.line_code || r.line_code || ''} onChange={(v) => updateVanRow(r.id, { line_code: v })} placeholder="Select" />
                                 </div>{(r.start_boarding_point || r.fromCity) && <span className="text-xs text-slate-500 whitespace-nowrap" title={r.start_boarding_point || r.fromCity}>{lineCodeWithStart('', r.start_boarding_point || r.fromCity)}</span>}</div>
                               </td>
-                              <td className="py-2 px-3 text-center font-bold text-blue-700 leading-[2.75rem]">{halted ? 0 : isRoadService(row.status) ? 1 : vanTripsByKey[vanDriverKey(row)] ?? 1}</td>
+                              <td className="py-2 px-3 text-center font-bold text-blue-700 leading-[2.75rem]">{halted ? 0 : isRoadService(row.status) ? 1 : vanTripsByKey[vanTripKey(row)] ?? 1}</td>
                               {/* Pick/Drop and From are the service number's own trip
                                   type and first boarding point — shown, not re-entered,
                                   so a row can never disagree with its service master. */}
@@ -1168,9 +1173,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                                     onClear={() => updateVanRow(r.id, { driver_id: '', driver_name: '', amount: '', opt_driver_name: '', opt_driver_mobile: '' })} />
                                 )}
                                 {optingActive && <p className="text-[10px] font-bold text-blue-700 mt-1">Name and mobile in the next two cells</p>}
-                                {vanMergeInfo[r.id] && (vanMergeInfo[r.id].conflict
-                                  ? <p className="text-[10px] font-bold text-red-600 mt-1 max-w-[14rem]">Same driver is on {vanMergeInfo[r.id].with} with another van - pick the same van to merge</p>
-                                  : <p className="text-[10px] font-bold text-violet-700 mt-1 max-w-[14rem]">Same driver: merges with {vanMergeInfo[r.id].with} into one trip</p>)}
+                                {vanMergeInfo[r.id] && <p className="text-[10px] font-bold text-violet-700 mt-1 max-w-[14rem]">Same driver and van: merges with {vanMergeInfo[r.id].with} into one trip</p>}
                               </td>
                               {/* Hirer on a hired van, opting driver on an own van: the
                                   same two cells, bound to whichever the row has. */}

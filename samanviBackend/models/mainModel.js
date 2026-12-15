@@ -5573,17 +5573,21 @@ exports.tripcreated = function (c_id, c_number, data, callback) {
         }
       }
       var busNo = eff('bus_no');
-      // One van trip per driver per day: an edit cannot put this trip on a
-      // driver who already has another live van trip that date.
+      // A driver may be on different vans the same day, each its own trip.
+      // An edit cannot put this trip on a driver who already has another live
+      // trip on the same van that date: those services belong on that trip.
       var guardDriver = function (then) {
-        var key = exports.vanDriverKey({ vehicle_type: 'van', trip_run_status: eff('trip_run_status'), driver1_id: eff('driver1_id'), driver1_name: eff('driver1_name'), opt_driver1_mobile: eff('opt_driver1_mobile') });
-        var beforeKey = exports.vanDriverKey(Object.assign({}, before, { vehicle_type: 'van' }));
+        var eff2 = { vehicle_type: 'van', trip_run_status: eff('trip_run_status'), driver1_id: eff('driver1_id'), driver1_name: eff('driver1_name'), opt_driver1_mobile: eff('opt_driver1_mobile'), bus_no: busNo };
+        if (String(eff2.trip_run_status || '').trim() === 'Road Service') return then();
+        var key = exports.vanTripKey(eff2);
+        var beforeKey = exports.vanTripKey(Object.assign({}, before, { vehicle_type: 'van' }));
         if (!key || key === beforeKey) return then();
-        var byId = key.indexOf('d:') === 0;
-        sqldb.query("SELECT c_number FROM trip_created WHERE d_in = 0 AND vehicle_type = 'van' AND trip_date = ? AND id <> ? AND (trip_run_status IS NULL OR trip_run_status <> 'Halt') AND " +
+        var dKey = exports.vanDriverKey(eff2);
+        var byId = dKey.indexOf('d:') === 0;
+        sqldb.query("SELECT c_number FROM trip_created WHERE d_in = 0 AND vehicle_type = 'van' AND trip_date = ? AND id <> ? AND (trip_run_status IS NULL OR trip_run_status NOT IN ('Halt', 'Road Service')) AND bus_no = ? AND " +
           (byId ? "driver1_id = ?" : "driver1_name LIKE 'opting%' AND opt_driver1_mobile = ?") + " LIMIT 1",
-          [before.trip_date, Number(data.id), key.slice(2)], function (dErr, dRows) {
-            if (!dErr && dRows && dRows.length) return callback(null, { affectedRows: 0, conflict: 'This driver already has van trip ' + dRows[0].c_number + ' that day - one driver gets one van trip a day' });
+          [before.trip_date, Number(data.id), String(busNo || ''), dKey.slice(2)], function (dErr, dRows) {
+            if (!dErr && dRows && dRows.length) return callback(null, { affectedRows: 0, conflict: 'This driver already has van trip ' + dRows[0].c_number + ' on van ' + busNo + ' that day - add this service to that trip, or pick another van' });
             then();
           });
       };
@@ -5682,14 +5686,21 @@ exports.vanDriverKey = function (r) {
   if (/^opting/i.test(s(r.driver1_name))) return s(r.opt_driver1_mobile) ? 'o:' + s(r.opt_driver1_mobile) : '';
   return s(r.driver1_id) && s(r.driver1_id) !== '0' ? 'd:' + s(r.driver1_id) : '';
 };
+// A driver may drive different vans the same day: each van is a trip of its
+// own. Only services of the same driver on the same van fold into one trip.
+exports.vanTripKey = function (r) {
+  var k = exports.vanDriverKey(r);
+  return k ? k + '|v:' + String(r.bus_no == null ? '' : r.bus_no).trim().toUpperCase() : '';
+};
 
-// Folds van rows of the same driver on trip_date into one trip. Rows in the
-// batch merge into an already-saved van trip of that driver (UPDATE), or else
+// Folds van rows of the same driver on the same van on trip_date into one
+// trip (a driver on another van that day gets a trip of their own). Rows in the
+// batch merge into an already-saved van trip of that driver and van (UPDATE), or else
 // into the first row of the group (which is then inserted carrying _merged).
 // The merged trip lists every service ("S1, S2"), keeps each distinct line
-// code, adds up the amounts and joins the remarks. A driver on two different
-// vans, or a saved trip that is already filed/approved, cannot be merged into
-// and those rows come back as problems instead.
+// code, adds up the amounts and joins the remarks. A saved trip that is
+// already filed/approved cannot be merged into and those rows come back as
+// problems instead.
 exports.mergeVanTripsByDriver = function (trip_date, rows, callback) {
   var s = function (v) { return String(v == null ? '' : v).trim(); };
   var joinUniq = function (a, b, sep) {
@@ -5701,7 +5712,7 @@ exports.mergeVanTripsByDriver = function (trip_date, rows, callback) {
   rows.forEach(function (r) {
     // A Road Service trip stays a trip of its own.
     if (s(r.trip_run_status) === 'Road Service') return;
-    var k = exports.vanDriverKey(r);
+    var k = exports.vanTripKey(r);
     if (!k) return;
     if (!groups[k]) { groups[k] = []; order.push(k); }
     groups[k].push(r);
@@ -5712,7 +5723,7 @@ exports.mergeVanTripsByDriver = function (trip_date, rows, callback) {
   var who = function (r) { return /^opting/i.test(s(r.driver1_name)) ? (s(r.opt_driver1_name) || 'Opting driver') : (s(r.driver1_name) || 'Driver'); };
 
   var ids = [], mobiles = [];
-  order.forEach(function (k) { if (k.indexOf('d:') === 0) ids.push(k.slice(2)); else mobiles.push(k.slice(2)); });
+  order.forEach(function (k) { var d = k.split('|v:')[0]; if (d.indexOf('d:') === 0) ids.push(d.slice(2)); else mobiles.push(d.slice(2)); });
   // Authorization lives in trip_authorizations (when that table exists).
   var authSel = tripAuthTable.present ? ', (SELECT ta.authorized_at FROM trip_authorizations ta WHERE ta.c_number = t.c_number LIMIT 1) AS authorized_at' : '';
   sqldb.query("SELECT t.id, t.c_number, t.bus_no, t.service_no, t.service_no_id, t.line_code, t.booking_amount, t.remarks, t.driver1_id, t.driver1_name, t.opt_driver1_mobile, t.trip_run_status, t.status, t.admin_status" + authSel + " FROM trip_created t WHERE t.d_in = 0 AND t.vehicle_type = 'van' AND t.trip_date = ? AND (t.trip_run_status IS NULL OR t.trip_run_status NOT IN ('Halt', 'Road Service')) AND (t.driver1_id IN (?) OR (t.driver1_name LIKE 'opting%' AND t.opt_driver1_mobile IN (?))) ORDER BY t.id",
@@ -5720,7 +5731,7 @@ exports.mergeVanTripsByDriver = function (trip_date, rows, callback) {
     if (err) return callback(err);
     var savedByKey = {};
     (saved || []).forEach(function (t) {
-      var k = exports.vanDriverKey(Object.assign({ vehicle_type: 'van' }, t));
+      var k = exports.vanTripKey(Object.assign({ vehicle_type: 'van' }, t));
       if (k && !savedByKey[k]) savedByKey[k] = t;
     });
     var updates = [];
@@ -5728,17 +5739,8 @@ exports.mergeVanTripsByDriver = function (trip_date, rows, callback) {
       var list = groups[k];
       var target = savedByKey[k];
       var base = target ? null : list[0];
-      var van = s(target ? target.bus_no : base.bus_no);
-      var rest = target ? list : list.slice(1);
-      var ok = [];
-      rest.forEach(function (r) {
-        if (s(r.bus_no) !== van) {
-          drop(r);
-          result.problems.push(s(r.service_no) + ': ' + who(r) + ' is already on van ' + van + ' that day (' + (target ? target.c_number : s(base.service_no)) + ') - one driver gets one van trip a day, so pick the same van');
-          return;
-        }
-        ok.push(r);
-      });
+      // Same driver and same van (the key holds both), so every row merges.
+      var ok = target ? list : list.slice(1);
       if (!ok.length) return;
       if (target) {
         if (Number(target.status) === 1 || target.authorized_at || Number(target.admin_status) === 1 || Number(target.admin_status) === 2) {
@@ -5943,9 +5945,10 @@ exports.bulkCreateTripsNow = function (trip_date, rows, userId, usrNm, callback)
         then();
       });
     };
-    // One van trip per driver per day: rows of the same driver (registered id,
-    // or an opting driver's mobile) on this date fold into a single trip - into
-    // the trip already saved for that driver, or into the first such row here.
+    // One trip per driver per van per day: rows of the same driver (registered
+    // id, or an opting driver's mobile) on the same van this date fold into a
+    // single trip - into the trip already saved for that driver and van, or
+    // into the first such row here. A different van is a trip of its own.
     var byDriver = function (then) {
       exports.mergeVanTripsByDriver(trip_date, toInsert, function (err, out) {
         if (err) return callback(err, null);
