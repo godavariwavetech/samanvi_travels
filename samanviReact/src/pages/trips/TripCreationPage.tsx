@@ -14,7 +14,8 @@ import { accountingService } from '@/services/accounting.service'
 import { balStr, balCls, signedBalance } from '@/lib/ledgerFormat'
 import { useCanReviseApproved } from '@/lib/approvedEditors'
 import { VanTripCounts } from './VanTripCounts'
-import { lineCodeWithStart, tripDrivers, tripLineCodes, vanTripCount } from '@/lib/tripDrivers'
+import { lineCodeWithStart, tripDrivers, tripLineCodes, tripLineCodeList, vanTripCount } from '@/lib/tripDrivers'
+import { LineCodeChips } from '@/components/shared/LineCodeChips'
 
 const today = todayISO()
 
@@ -108,7 +109,7 @@ const makeColumns = (hireBusNos: Set<string>, kind: 'Bus' | 'Van'): Column[] => 
     render: (v) => <span className={`font-semibold ${hireBusNos.has(String(v ?? '')) ? 'text-amber-700' : ''}`}>{String(v ?? '—')}</span>,
   },
   { label: 'Service For', key: 'trip_for', filterable: true, render: dashOr },
-  { label: 'Line Code', key: '_line', filterable: true, render: dashOr },
+  { label: 'Line Code', key: '_line', filterable: true, render: (_v, r: any) => <LineCodeChips codes={tripLineCodeList(r)} /> },
   { label: 'No. of Trips', key: '_trips', align: 'center', filterable: true, render: (v) => <span className="font-bold text-blue-700">{String(v ?? 0)}</span> },
   // Set on the van's service route (Masters > Service Routes).
   { label: 'Pick/Drop', key: 'pick_drop', filterable: true, render: (v) => String(v ?? '').trim() ? <span className="capitalize">{String(v)}</span> : dashOr(v) },

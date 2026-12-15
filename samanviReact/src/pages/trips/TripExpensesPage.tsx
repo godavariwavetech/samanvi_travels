@@ -9,7 +9,8 @@ import { GlassCard, Button, Input, Label, DataTable, Badge, PageHeader, Searchab
 import ChangeNote from '@/components/shared/ChangeNote'
 import type { Column } from '@/components/shared'
 import { tripsService } from '@/services/trips.service'
-import { tripLineCodes } from '@/lib/tripDrivers'
+import { tripLineCodes, tripLineCodeList } from '@/lib/tripDrivers'
+import { LineCodeChips } from '@/components/shared/LineCodeChips'
 import { isVanVehicleType, formatDate, ledgerOption, todayISO, formatAmount } from '@/lib/utils'
 import { accountingService } from '@/services/accounting.service'
 import { mastersService } from '@/services/masters.service'
@@ -1894,7 +1895,7 @@ export default function TripExpensesPage() {
       render: (v) => <span className={`font-semibold ${isHireVehicle(String(v ?? '')) ? 'text-amber-700' : ''}`}>{String(v ?? '—')}</span>,
     },
     { label: 'Service For', key: 'trip_for', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
-    { label: 'Line Code', key: '_line', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
+    { label: 'Line Code', key: '_line', filterable: true, render: (_v, r: any) => <LineCodeChips codes={tripLineCodeList(r)} /> },
     // Pick/Drop is set on the van's service route (Masters > Service Routes).
     { label: 'Pick/Drop', key: 'pick_drop', filterable: true, render: (v) => v ? <span className="capitalize">{String(v)}</span> : <span className="text-slate-300">—</span> },
     {
@@ -2563,7 +2564,7 @@ export default function TripExpensesPage() {
                   <div><p className="text-[10px] font-bold uppercase text-slate-400">Paid To</p><p className="text-sm font-medium">{viewModal.row?.paid_to_name || '—'}</p></div>
                   </>)}
                   {viewIsVan && (<>
-                    <div><p className="text-[10px] font-bold uppercase text-slate-400">Line Code</p><p className="text-sm font-medium">{tripLineCodes(viewModal.row) || '—'}</p></div>
+                    <div><p className="text-[10px] font-bold uppercase text-slate-400">Line Code</p><div className="text-sm font-medium mt-0.5"><LineCodeChips codes={tripLineCodeList(viewModal.row)} /></div></div>
                     <div><p className="text-[10px] font-bold uppercase text-slate-400">Status</p><p className="text-sm font-medium">{viewModal.row?.trip_run_status || 'Running'}</p></div>
                     {viewHired && <div><p className="text-[10px] font-bold uppercase text-slate-400">Hirer</p><p className="text-sm font-medium">{viewModal.row?.hirer_name || '—'}</p>{viewModal.row?.phone_number && <p className="text-[11px] text-slate-400">{viewModal.row.phone_number}</p>}</div>}
                     {num(viewModal.row?.booking_amount) > 0 && <div><p className="text-[10px] font-bold uppercase text-slate-400">{vanAmountLabel(viewModal.row)}</p><p className="text-sm font-medium">₹{num(viewModal.row?.booking_amount).toLocaleString('en-IN')}</p></div>}

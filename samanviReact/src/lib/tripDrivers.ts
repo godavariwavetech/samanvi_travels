@@ -13,6 +13,10 @@ export function lineCodeWithStart(code: unknown, start: unknown): string {
 /** A van trip's line codes, each with the start of the service that used it
  *  (van_stops from the server: "code|start" per service, '~' between). */
 export function tripLineCodes(t: any): string {
+  return tripLineCodeList(t).join(', ')
+}
+/** The same line codes, one entry per code (for showing them apart). */
+export function tripLineCodeList(t: any): string[] {
   const codes = String(t?.line_code ?? '').split(',').map((x) => x.trim()).filter(Boolean)
   const used = new Set<string>(), out: string[] = []
   String(t?.van_stops ?? '').split('~').filter(Boolean).forEach((stop) => {
@@ -25,7 +29,7 @@ export function tripLineCodes(t: any): string {
     if (label && !out.includes(label)) out.push(label)
   })
   codes.forEach((c) => { if (!used.has(c)) out.push(c) })
-  return out.join(', ')
+  return out
 }
 
 /**
