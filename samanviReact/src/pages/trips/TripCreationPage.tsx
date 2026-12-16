@@ -1019,7 +1019,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                               <tr key={r.id} className="border-b border-slate-100 bg-emerald-50/40">
                                 <td className="py-2 px-3 text-slate-500">{i + 1}</td>
                                 <td className="py-2 px-3 font-semibold text-slate-700">{r.serviceNo}{roadServiceChip(r.id)}</td>
-                                <td className="py-2 px-3 text-slate-600 text-xs">{lineCodeWithStart(String(existing.line_code ?? '').split(',').some((c: string) => c.trim() === r.line_code) ? r.line_code : existing.line_code || r.line_code, r.start_boarding_point || r.fromCity) || '—'}{pickDrop ? ` · ${pickDrop}` : ''}</td>
+                                <td className="py-2 px-3 text-slate-600 text-xs"><LineCodeChips codes={[[lineCodeWithStart(String(existing.line_code ?? '').split(',').some((c: string) => c.trim() === r.line_code) ? r.line_code : existing.line_code || r.line_code, r.start_boarding_point || r.fromCity), pickDrop].filter(Boolean).join(' · ')].filter(Boolean)} /></td>
                                 <td className="py-2 px-3 text-center font-bold text-blue-700">{vanTripCount(existing)}</td>
                                 <td className="py-2 px-3 text-slate-600 text-xs">{from}</td>
                                 <td className="py-2 px-3"><div className="flex items-center gap-1.5 flex-wrap"><Badge variant="success">Created</Badge>{runStatusBadge(existing.trip_run_status)}</div></td>

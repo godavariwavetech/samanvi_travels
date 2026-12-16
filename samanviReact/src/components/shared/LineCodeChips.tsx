@@ -1,5 +1,6 @@
 // A van trip's line codes as small chips, each in its own soft colour, so a
-// trip with several codes can be read one code at a time.
+// trip with several codes can be read one code at a time. A single code wears
+// the first colour, so every line code reads the same way.
 const TONES = [
   'bg-blue-50 text-blue-700 border-blue-200',
   'bg-amber-50 text-amber-800 border-amber-200',
@@ -11,7 +12,6 @@ const TONES = [
 
 export function LineCodeChips({ codes }: { codes: string[] }) {
   if (!codes.length) return <span className="text-slate-300">—</span>
-  if (codes.length === 1) return <span className="text-sm">{codes[0]}</span>
   return (
     <div className="flex flex-wrap gap-1 max-w-[22rem]">
       {codes.map((c, i) => (
