@@ -189,9 +189,12 @@ exports.listMdl = function (data, callback) {
   var where = 'd_in = 0', params = [];
   if (data.period) { where += ' AND period = ?'; params.push(String(data.period)); }
   if (data.pay_type) { where += ' AND pay_type = ?'; params.push(String(data.pay_type)); }
+  // The Salary Report lists saved salaries as they are: no live sheet to compare.
+  var plain = !!data.plain;
   sqldb.query("SELECT salary_generated.*, (SELECT mv.status FROM mainvoucher_t mv WHERE mv.c_number = salary_generated.c_number AND salary_generated.c_number <> '' AND mv.source_type = 'salary' AND mv.d_in = 0 ORDER BY mv.id DESC LIMIT 1) AS voucher_status FROM salary_generated WHERE " + where + ' ORDER BY period DESC, id DESC', params, function (err, rows) {
     if (err) return callback(err);
     rows = (rows || []).map(hideOldNumber);
+    if (plain) return callback(null, rows);
     var periods = Array.from(new Set(rows.map(function (r) { return r.pay_type + '|' + r.period; })));
     var live = {}, changes = {};
     var i = 0;
@@ -470,8 +473,8 @@ exports.generateMdl = function (auth, data, callback) {
         var live_ = picked.map(function (r) { return map[r.person_type + '|' + r.person_id]; });
         var noSalary = payType === 'monthly' && live_.filter(function (lv) { return !(lv.monthly_salary > 0); })[0];
         if (noSalary) return callback(null, { status: 400, message: 'Set a monthly salary for ' + noSalary.name + ' first' });
-        var onMonthly = payType === 'duty' && live_.filter(function (lv) { return lv.is_van; })[0];
-        if (onMonthly) return callback(null, { status: 400, message: onMonthly.name + ' is a van driver, paid on Monthly Salaries' });
+        var onMonthly = payType === 'duty' && live_.filter(function (lv) { return lv.is_van || lv.is_monthly; })[0];
+        if (onMonthly) return callback(null, { status: 400, message: onMonthly.name + ' is on Staff Attendance, paid on Monthly Salaries' });
         sqldb.getConnection(function (cErr, conn) {
           if (cErr) return callback(cErr);
           conn.beginTransaction(function (tErr) {
@@ -480,7 +483,7 @@ exports.generateMdl = function (auth, data, callback) {
                   var lv = map[r.person_type + '|' + r.person_id];
                   var a = amountsOf(lv, r.arrears, r.advances);
                   return ['', period, dates.fromdate, dates.todate, lv.person_type, Number(lv.person_id), lv.name, lv.dl_name, lv.id_number,
-                    lv.person_type === 'driver' && isVanName(lv.name, lv.dl_name) ? 1 : 0, a.trips, a.duties, a.halts, a.rate, a.duty_amount, money(r.arrears), money(r.advances), a.final_amount,
+                    lv.person_type === 'driver' && lv.is_van ? 1 : 0, a.trips, a.duties, a.halts, a.rate, a.duty_amount, money(r.arrears), money(r.advances), a.final_amount,
                     String(r.remarks || '').slice(0, 2000), 'Pending', user.id, user.name, a.present_days, a.absent_days, lv.designation || null, payType, a.monthly_salary, a.paid_days, a.target_trips];
                 });
                 conn.query(`INSERT INTO salary_generated (c_number, period, fromdate, todate, person_type, person_id, name, dl_name, id_number,

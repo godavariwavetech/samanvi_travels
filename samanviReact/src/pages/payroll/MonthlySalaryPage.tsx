@@ -21,8 +21,10 @@ import { formatDate, formatDateTime } from '@/lib/utils'
 const rupees = (v: unknown) => `₹${Number(v ?? 0).toLocaleString('en-IN')}`
 const money = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0 }
 const personKey = (r: any) => `${r.person_type}|${r.person_id}`
-const roleLabel = (r: any) => r.person_type === 'driver' ? 'Van Driver' : 'Staff'
-const roleBadge = (v: unknown) => <Badge variant={v === 'Van Driver' ? 'teal' : 'slate'}>{String(v)}</Badge>
+const roleLabel = (r: any) => r.person_type === 'driver' ? 'Van Driver' : r.person_type === 'helper' ? 'Helper' : 'Staff'
+const roleBadge = (v: unknown) => <Badge variant={v === 'Van Driver' ? 'teal' : v === 'Helper' ? 'purple' : 'slate'}>{String(v)}</Badge>
+// The attendance key of a person: 12 (staff), d12 (driver), h12 (helper).
+const staffIdOf = (r: any) => (r.person_type === 'driver' ? 'd' : r.person_type === 'helper' ? 'h' : '') + String(r.person_id)
 const sumOf = (rows: any[], key: string) => rows.reduce((s, r) => s + (Number(r[key]) || 0), 0)
 const dash = <span className="text-slate-300">—</span>
 const monthLabel = (key: string) => { const [y, m] = key.split('-').map(Number); return y && m ? calendarMonth(y, m).label : key }
@@ -63,7 +65,9 @@ function DaysModal({ row, month, onClose }: { row: any; month: string; onClose: 
             <h2 className="text-lg font-bold text-slate-800">{row.name}: {monthLabel(month)}</h2>
             <p className="text-sm text-slate-500">
               Present {row.present_days}, Leaves {row.absent_days}, Not marked {row.not_marked} · Paid days {row.paid_days} of {row.days_in_month}
-              {van && ` · Trips ${row.trips} of ${row.target_trips}. A present day with fewer than ${row.trips_per_day} approved trips is paid in proportion.`}
+              {van && (row.monthly_target_trips
+                ? ` · Trips ${row.trips} of the monthly target ${row.monthly_target_trips}: paid that share of the monthly salary (at most all of it).`
+                : ` · Trips ${row.trips} of ${row.target_trips}. A present day with fewer than ${row.trips_per_day} approved trips is paid in proportion.`)}
             </p>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-red-500 p-1" title="Close"><X className="w-5 h-5" /></button>
@@ -143,7 +147,7 @@ export default function MonthlySalaryPage() {
     if (raw === undefined) return
     const n = Number(raw)
     if (raw.trim() === '' || !Number.isFinite(n) || n < 0) toast.error('Monthly salary must be 0 or more')
-    else if (n !== Number(r.monthly_salary)) saveSalary({ staff_id: r.person_type === 'driver' ? `d${r.person_id}` : String(r.person_id), monthly_salary: n })
+    else if (n !== Number(r.monthly_salary)) saveSalary({ staff_id: staffIdOf(r), monthly_salary: n })
     setSalaryEdits((prev) => { const next = { ...prev }; delete next[key]; return next })
   }
 
@@ -243,7 +247,7 @@ export default function MonthlySalaryPage() {
     { label: 'Days Present', key: 'present_days', align: 'center', filterable: true, render: count('text-emerald-700') },
     { label: 'Leaves', key: 'absent_days', align: 'center', filterable: true, render: count('text-red-600') },
     { label: 'Not Marked', key: 'not_marked', align: 'center', filterable: true, render: count('text-amber-600') },
-    { label: 'Trips Done / Needed', key: 'trips', align: 'center', render: (v, r: any) => tripsCell(v, r.target_trips) },
+    { label: 'Trips Done / Needed', key: 'trips', align: 'center', render: (v, r: any) => <div>{tripsCell(v, r.target_trips)}{r.monthly_target_trips ? <div className="text-[10px] text-slate-400 whitespace-nowrap">monthly target</div> : null}</div> },
     { label: 'Short Days', key: 'short_days', align: 'center', filterable: true, render: (v, r: any) => r.person_type === 'driver' ? count('text-red-600')(v) : dash },
     { label: 'Halts', key: 'halts', align: 'center', filterable: true, render: (v, r: any) => r.person_type === 'driver' ? count('text-amber-600')(v) : dash },
     { label: 'Paid Days', key: 'paid_days', align: 'center', render: (v) => <span className="font-bold text-slate-800">{String(v)}</span> },
@@ -316,7 +320,7 @@ export default function MonthlySalaryPage() {
 
   const cards = [
     { label: 'Staff', value: rows.filter((r) => r.person_type === 'staff').length, icon: Users, color: 'from-blue-500 to-indigo-500' },
-    { label: 'Van Drivers', value: rows.filter((r) => r.person_type === 'driver').length, icon: Truck, color: 'from-teal-400 to-cyan-500' },
+    { label: 'Van Drivers / Helpers', value: `${rows.filter((r) => r.person_type === 'driver').length} / ${rows.filter((r) => r.person_type === 'helper').length}`, icon: Truck, color: 'from-teal-400 to-cyan-500' },
     { label: 'Paid Days', value: Math.round(sumOf(rows, 'paid_days') * 100) / 100, icon: CalendarDays, color: 'from-amber-400 to-orange-500' },
     { label: 'Final Amount', value: rupees(sumOf(rows, 'final_amount')), icon: Wallet, color: 'from-emerald-400 to-teal-500' },
   ]
@@ -347,9 +351,10 @@ export default function MonthlySalaryPage() {
           <div>
             <Label>Show</Label>
             <Select value={group} onChange={(e) => { setGroup(e.target.value); setPicked([]) }}>
-              <option value="">Staff &amp; Van Drivers</option>
+              <option value="">Everyone on attendance</option>
               <option value="staff">Staff</option>
-              <option value="driver">Van Drivers (VD)</option>
+              <option value="driver">Van Drivers</option>
+              <option value="helper">Helpers</option>
             </Select>
           </div>
         </div>

@@ -7,6 +7,10 @@
 //                did the trips a day asks for (van_trips_per_day, 4 unless
 //                changed in Duty Rates). Fewer trips pay that share of the day:
 //                2 of 4 trips = half a day. More trips than that pay no extra.
+//   Monthly target: a driver with Monthly Target Trips set (Masters > Staff) is
+//                paid Monthly Salary x approved trips in the month / target, at
+//                most the full salary; the day rule above is not used for them.
+//   Helpers on attendance are paid like staff.
 // A trip here is one service run: a van trip that merged 4 services is 4 trips.
 // Only approved trips count; trips awaiting approval are reported so a short day
 // can be told from one that is merely not approved yet. Halts are shown, not paid.
@@ -48,6 +52,17 @@ function payFor(person, daysInMonth, days, trips, perDay) {
   out.target_trips = van ? out.present_days * perDay : null;
   out.per_day = Math.round(salary / daysInMonth * 100) / 100;
   out.amount = Math.round(salary / daysInMonth * paid);
+  // Paid by the month's trips instead of by the day.
+  var monthTarget = van ? Number(person.monthly_target_trips) || 0 : 0;
+  out.monthly_target_trips = monthTarget || null;
+  if (monthTarget > 0) {
+    var share = Math.min(1, out.trips / monthTarget);
+    out.target_trips = monthTarget;
+    out.short_days = 0;
+    out.short_trips = Math.max(0, monthTarget - out.trips);
+    out.paid_days = Math.round(share * daysInMonth * 100) / 100;
+    out.amount = Math.round(salary * share);
+  }
   return out;
 }
 exports.payFor = payFor;

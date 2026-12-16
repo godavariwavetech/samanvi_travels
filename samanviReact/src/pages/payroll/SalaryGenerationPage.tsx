@@ -318,7 +318,8 @@ export default function SalaryGenerationPage() {
       }
     }
     return (data?.data ?? [])
-      .filter((r: any) => !r.is_van)
+      // People on Staff Attendance are paid on Monthly Salaries.
+      .filter((r: any) => !r.is_van && !r.is_monthly)
       .map((r: any) => {
         const inp = inputs[personKey(r)] ?? blankInputs
         const arrears = money(inp.arrears), advances = money(inp.advances)

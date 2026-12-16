@@ -9,6 +9,7 @@ import { GlassCard, Button, Input, Label, Select, DataTable, Badge, PageHeader, 
 import type { ExcelPreviewRow } from '@/components/shared'
 import type { Column } from '@/components/shared'
 import { mastersService } from '@/services/masters.service'
+import { payrollService } from '@/services/payroll.service'
 import { excelCellToISODate, headerRowMismatch, todayISO, serverError } from '@/lib/utils'
 import * as XLSX from 'xlsx'
 
@@ -345,7 +346,7 @@ const emptyDriver = {
   dldateofbirth: '', drivinglicense_joining_date: '', transportoneissuedate: '',
   transportvalidityfrom: '', transportvalidityto: '', remarks: '', address: '',
   dl_issued_by: '', dl_dob: '', dl_linked_mobile: '',
-  trips_per_day: '',
+  trips_per_day: '', monthly_target_trips: '',
 }
 
 const emptyHelper = {
@@ -564,6 +565,7 @@ export default function StaffPage() {
       transportvalidityfrom: toDateInput(row.transportvalidityfrom), transportvalidityto: toDateInput(row.transportvalidityto), remarks: row.remarks ?? '', address: row.address ?? '',
       dl_issued_by: row.dl_issued_by ?? '', dl_dob: toDateInput(row.dl_dob), dl_linked_mobile: row.dl_linked_mobile ?? '',
       trips_per_day: Number(row.trips_per_day) > 0 ? String(row.trips_per_day) : '',
+      monthly_target_trips: Number(row.monthly_target_trips) > 0 ? String(row.monthly_target_trips) : '',
     })
     setDriverImages(emptyDriverImages)
     setEditingDriverRow(row)
@@ -880,6 +882,57 @@ export default function StaffPage() {
     ),
   })
 
+  // Attendance switch, monthly salary and targets (Pay Roll uses them).
+  const { data: payRes } = useQuery({ queryKey: ['person-pay'], queryFn: () => mastersService.getPersonPay() })
+  const pay: Record<string, { on_attendance: boolean; monthly_salary: number; trips_per_day: number | null; monthly_target_trips: number | null }> = payRes?.data ?? {}
+  const payKey = (staffType: string, id: unknown) => (staffType === 'driver' ? 'd' : staffType === 'helper' ? 'h' : '') + String(id)
+  const { mutate: setAttendance, isPending: settingAttendance } = useMutation({
+    mutationFn: (v: { id: number; staff_type: string; on_attendance: boolean }) => mastersService.setPersonAttendance(v),
+    onSuccess: (res) => {
+      if (res?.status === 200) { toast.success(res.message ?? 'Saved'); qc.invalidateQueries({ queryKey: ['person-pay'] }) }
+      else toast.error(res?.message ?? 'Failed')
+    },
+    onError: (e) => toast.error(serverError(e)),
+  })
+  const [salaryEdit, setSalaryEdit] = useState<{ key: string; name: string; amount: string } | null>(null)
+  const thisMonth = todayISO().slice(0, 7)
+  const { mutate: saveSalary, isPending: savingSalary } = useMutation({
+    mutationFn: (v: { key: string; amount: string }) => payrollService.setStaffMonthlySalary({ staff_id: v.key, monthly_salary: Number(v.amount) || 0, month: thisMonth }),
+    onSuccess: (res) => {
+      if (res?.status === 200) { toast.success(res.message ?? 'Saved'); setSalaryEdit(null); qc.invalidateQueries({ queryKey: ['person-pay'] }) }
+      else toast.error(res?.message ?? 'Failed')
+    },
+    onError: (e) => toast.error(serverError(e)),
+  })
+  const mkAttendanceCol = (staffType: string): Column => ({
+    label: 'Attendance', key: '_att', align: 'center', filterable: true,
+    filterOptions: [{ label: 'On', value: 'On' }, { label: 'Off', value: 'Off' }],
+    render: (v: unknown, row: any) => {
+      const on = v === 'On'
+      return (
+        <button type="button" disabled={settingAttendance}
+          title={on ? 'On Staff Attendance, paid the monthly salary on attendance. Click to take off (paid per duty)' : 'Paid per duty. Click to put on Staff Attendance (monthly salary)'}
+          onClick={() => setAttendance({ id: Number(row.id), staff_type: staffType, on_attendance: !on })}
+          className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-bold border transition-colors disabled:opacity-60 ${on ? 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100' : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'}`}>
+          <span className={`relative inline-block w-7 h-4 rounded-full transition-colors ${on ? 'bg-sky-500' : 'bg-slate-300'}`}>
+            <span className={`absolute top-0.5 w-3 h-3 rounded-full bg-white shadow transition-all ${on ? 'left-3.5' : 'left-0.5'}`} />
+          </span>
+          {on ? 'On' : 'Off'}
+        </button>
+      )
+    },
+  })
+  const mkSalaryCol = (staffType: string, nameKey: string): Column => ({
+    label: 'Monthly Salary', key: '_salary', align: 'right', filterable: true,
+    render: (v: unknown, row: any) => (
+      <button type="button" title="Set the monthly salary (from this month on)"
+        onClick={() => setSalaryEdit({ key: payKey(staffType, row.id), name: String(row[nameKey] ?? ''), amount: Number(v) > 0 ? String(v) : '' })}
+        className="font-semibold text-blue-700 hover:underline">
+        {Number(v) > 0 ? `₹${Number(v).toLocaleString('en-IN')}` : <span className="text-slate-400 font-normal">Set</span>}
+      </button>
+    ),
+  })
+
   const mkStatusCol = (staffType: string): Column => ({
     label: 'Status', key: '_status', align: 'center', filterable: true,
     filterOptions: [{ label: 'Active', value: 'Active' }, { label: 'Inactive', value: 'Inactive' }],
@@ -909,7 +962,10 @@ export default function StaffPage() {
     { label: 'DL Name', key: 'driver_name', filterable: true, render: (v) => <span className="font-semibold">{String(v ?? '—')}</span> },
     { label: 'DL Number', key: 'dl_number', filterable: true },
     { label: 'Transport Valid To', key: 'transportvalidityto', render: (v) => <span className="text-sm">{fmtDMY(v)}</span> },
-    { label: 'Trips / Day', key: 'trips_per_day', align: 'center', render: (v) => Number(v) > 0 ? <span className="font-bold text-blue-700">{String(v)}</span> : <span className="text-slate-300" title="Duty Rates default">—</span> },
+    mkAttendanceCol('driver'),
+    mkSalaryCol('driver', 'nickname'),
+    { label: 'Target Trips / Day', key: 'trips_per_day', align: 'center', render: (v) => Number(v) > 0 ? <span className="font-bold text-blue-700">{String(v)}</span> : <span className="text-slate-300" title="Duty Rates default">—</span> },
+    { label: 'Monthly Target Trips', key: 'monthly_target_trips', align: 'center', render: (v) => Number(v) > 0 ? <span className="font-bold text-blue-700">{String(v)}</span> : <span className="text-slate-300" title="Paid by the day">—</span> },
     mkStatusCol('driver'),
     mkTerminateBtn('driver'),
   ]
@@ -919,6 +975,8 @@ export default function StaffPage() {
     { label: 'Full Name', key: 'fullName', filterable: true, render: (v) => <span className="font-semibold">{String(v ?? '—')}</span> },
     { label: 'Mobile', key: 'mobile', filterable: true },
     { label: 'Designation', key: 'designation', filterable: true, render: (v) => <Badge variant="info">{String(v ?? '—')}</Badge> },
+    mkAttendanceCol('staff'),
+    mkSalaryCol('staff', 'fullName'),
     mkStatusCol('staff'),
     mkTerminateBtn('staff'),
   ]
@@ -928,6 +986,8 @@ export default function StaffPage() {
     { label: 'Aadhar Name', key: 'helper_name', filterable: true, render: (v) => <span className="font-semibold">{String(v ?? '—')}</span> },
     { label: 'Mobile Number', key: 'mobile_number', filterable: true },
     { label: 'Aadhar Number', key: 'adhar_number', filterable: true },
+    mkAttendanceCol('helper'),
+    mkSalaryCol('helper', 'helper_name'),
     mkStatusCol('helper'),
     mkTerminateBtn('helper'),
   ]
@@ -941,12 +1001,15 @@ export default function StaffPage() {
     { label: 'Action', key: 'id', render: (_, row: any) => <Button variant="success" size="sm" onClick={() => rejoin(row)}><RotateCcw className="w-3.5 h-3.5" /> Rejoin</Button> },
   ]
 
-  const withStatus = (list: any[]) => list.map((r) => ({ ...r, _status: Number(r.is_active ?? 1) === 0 ? 'Inactive' : 'Active' }))
-  const currentData = dataType === 'Driver' ? withStatus(driverList)
-    : dataType === 'Staff' ? withStatus(staffList)
-    : dataType === 'Helper' ? withStatus(helperList)
+  const withStatus = (list: any[], staffType: string) => list.map((r) => {
+    const p = pay[payKey(staffType, r.id)]
+    return { ...r, _status: Number(r.is_active ?? 1) === 0 ? 'Inactive' : 'Active', _att: p?.on_attendance ? 'On' : 'Off', _salary: p?.monthly_salary ?? 0 }
+  })
+  const currentData = dataType === 'Driver' ? withStatus(driverList, 'driver')
+    : dataType === 'Staff' ? withStatus(staffList, 'staff')
+    : dataType === 'Helper' ? withStatus(helperList, 'helper')
     : dataType === 'Terminated' ? terminatedList
-    : withStatus(staffList)
+    : withStatus(staffList, 'staff')
   const currentLoading = dataType === 'Driver' ? loadDrivers
     : dataType === 'Helper' ? loadHelpers
     : dataType === 'Terminated' ? loadTerminated
@@ -1064,8 +1127,11 @@ export default function StaffPage() {
                     <div><Label>DL Number <span className="text-red-500">*</span></Label><Input value={driverForm.dl_number} onChange={df('dl_number')} /></div>
                     <div><Label>DL Date of Birth</Label><DateSelect max={today} value={driverForm.dl_dob} onChange={df('dl_dob')} /></div>
                     <div><Label>DL Linked Mobile Number</Label><Input inputMode="numeric" maxLength={10} value={driverForm.dl_linked_mobile} onChange={digitsOnly(setDriverForm, 'dl_linked_mobile', 10)} /></div>
-                    <div><Label>Trips per Day (van drivers)</Label><Input inputMode="numeric" maxLength={2} value={driverForm.trips_per_day} placeholder="Blank = Duty Rates default"
+                    <div><Label>Target Trips per Day (van drivers)</Label><Input inputMode="numeric" maxLength={2} value={driverForm.trips_per_day} placeholder="Blank = Duty Rates default"
                       onChange={(e) => setDriverForm((f) => ({ ...f, trips_per_day: e.target.value.replace(/\D/g, '').slice(0, 2) }))} /></div>
+                    <div><Label>Monthly Target Trips (van drivers)</Label><Input inputMode="numeric" maxLength={3} value={driverForm.monthly_target_trips} placeholder="Blank = paid by the day"
+                      onChange={(e) => setDriverForm((f) => ({ ...f, monthly_target_trips: e.target.value.replace(/\D/g, '').slice(0, 3) }))} />
+                      <p className="mt-1 text-[11px] text-slate-500">When set, the monthly salary is paid by trips done ÷ this target (at most the full salary).</p></div>
                     <div><Label>DL Issue Date <span className="text-red-500">*</span></Label><DateSelect max={today} value={driverForm.drivinglicense_joining_date} onChange={df('drivinglicense_joining_date')} /></div>
                     <div><Label>DL Issued By</Label><Input value={driverForm.dl_issued_by} onChange={df('dl_issued_by')} /></div>
                     <div><Label>DL Expiry Date <span className="text-red-500">*</span></Label><DateSelect value={driverForm.dl_expiry_date} onChange={df('dl_expiry_date')} /></div>
@@ -1241,6 +1307,23 @@ export default function StaffPage() {
           />
         </>
       )}
+
+      {/* Monthly salary (Pay Roll > Monthly Salaries uses it for people on attendance) */}
+      {salaryEdit && createPortal(
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4" onClick={() => setSalaryEdit(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-base font-bold text-slate-900">Monthly Salary</h3>
+            <p className="text-xs text-slate-500 mb-3">{salaryEdit.name} · from {new Date(thisMonth + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })} onward. Earlier months keep their amount.</p>
+            <Label>Amount (₹) <span className="text-red-500">*</span></Label>
+            <Input autoFocus inputMode="decimal" value={salaryEdit.amount}
+              onChange={(e) => setSalaryEdit((x) => x && ({ ...x, amount: e.target.value.replace(/[^\d.]/g, '').slice(0, 10) }))}
+              onKeyDown={(e) => { if (e.key === 'Enter' && salaryEdit.amount !== '') saveSalary(salaryEdit) }} />
+            <div className="flex justify-end gap-2 mt-4">
+              <Button variant="outline" onClick={() => setSalaryEdit(null)}>Cancel</Button>
+              <Button disabled={savingSalary || salaryEdit.amount === ''} onClick={() => saveSalary(salaryEdit)}><Save className="w-4 h-4" /> {savingSalary ? 'Saving…' : 'Save'}</Button>
+            </div>
+          </div>
+        </div>, document.body)}
 
       {/* Termination modal */}
       {terminatePerson && (

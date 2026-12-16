@@ -115,6 +115,10 @@ export const mastersService = {
   rejoinStaff: (data: unknown) => api.post('/rejoinstaff', securePayload(data)).then((r) => r.data),
   // Active / Inactive on the registers; inactive people are left off Staff Attendance.
   setPersonActive: (data: { id: number; staff_type: string; is_active: boolean }) => api.post('/setpersonactive', data).then((r) => r.data),
+  // On Staff Attendance = paid a monthly salary on attendance instead of per duty.
+  setPersonAttendance: (data: { id: number; staff_type: string; on_attendance: boolean }) => api.post('/setpersonattendance', data).then((r) => r.data),
+  // { [staff_id]: { on_attendance, monthly_salary, trips_per_day, monthly_target_trips } }, staff_id = id / d<id> / h<id>.
+  getPersonPay: () => api.post('/getpersonpay', {}).then((r) => r.data),
   getTerminatedStaff: () => api.get('/getterminatedstaff').then((r) => r.data),
 
   // ── Drivers ──────────────────────────────────────────────

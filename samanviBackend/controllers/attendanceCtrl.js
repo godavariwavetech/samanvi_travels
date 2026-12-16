@@ -18,3 +18,5 @@ exports.saveBulkCtrl = function (req, res) { att.saveBulkMdl(req.auth, req.body 
 exports.registerCtrl = function (req, res) { att.registerMdl(req.body || {}, reply(res, 'register')); };
 exports.setActiveCtrl = function (req, res) { att.setActiveMdl(req.body || {}, reply(res, 'active')); };
 exports.setSalaryCtrl = function (req, res) { att.setSalaryMdl(req.body || {}, reply(res, 'salary')); };
+exports.setAttendanceCtrl = function (req, res) { att.setAttendanceMdl(req.body || {}, reply(res, 'attendance switch')); };
+exports.payInfoCtrl = function (req, res) { att.payInfoMdl(req.body || {}, reply(res, 'pay info')); };

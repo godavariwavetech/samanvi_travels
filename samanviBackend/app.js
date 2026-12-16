@@ -321,6 +321,14 @@ ensureColumn('staff_register', 'is_active', '`is_active` TINYINT(1) NOT NULL DEF
 ensureColumn('driver_register', 'is_active', '`is_active` TINYINT(1) NOT NULL DEFAULT 1');
 ensureColumn('helper_register', 'is_active', '`is_active` TINYINT(1) NOT NULL DEFAULT 1');
 ensureColumn('driver_register', 'trips_per_day', '`trips_per_day` INT NULL');
+// On Staff Attendance (paid a monthly salary on attendance, not per duty):
+// NULL = the default (staff on; drivers on when "VD" is in the name; helpers
+// off), 1 / 0 = switched on / off in Masters > Staff. monthly_target_trips =
+// the van trips a month a driver must do for the full monthly salary.
+ensureColumn('staff_register', 'on_attendance', '`on_attendance` TINYINT(1) NULL');
+ensureColumn('driver_register', 'on_attendance', '`on_attendance` TINYINT(1) NULL');
+ensureColumn('helper_register', 'on_attendance', '`on_attendance` TINYINT(1) NULL');
+ensureColumn('driver_register', 'monthly_target_trips', '`monthly_target_trips` INT NULL');
 
 // Older Staff records were created before the backend started generating
 // S#### IDs, so their idNumber is an empty string. Fill only missing IDs,

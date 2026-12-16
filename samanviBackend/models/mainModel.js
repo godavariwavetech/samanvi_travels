@@ -1872,6 +1872,11 @@ function tripsPerDay(v) {
   var n = parseInt(v, 10);
   return Number.isFinite(n) && n >= 1 && n <= 20 ? n : null;
 }
+// Van trips a month for the full monthly salary: 1-999, or null (pay by the day).
+function monthlyTargetTrips(v) {
+  var n = parseInt(v, 10);
+  return Number.isFinite(n) && n >= 1 && n <= 999 ? n : null;
+}
 
 exports.adddriverregisterMdl = function (
   data,
@@ -1939,6 +1944,7 @@ exports.adddriverregisterMdl = function (
       dl_dob: data.dl_dob || null,
       dl_linked_mobile: data.dl_linked_mobile || "",
       trips_per_day: tripsPerDay(data.trips_per_day),
+      monthly_target_trips: monthlyTargetTrips(data.monthly_target_trips),
     };
     const QRY_TO_EXEC = `INSERT INTO driver_register SET ?;`;
     if (callback && typeof callback === "function") {
@@ -7341,6 +7347,7 @@ exports.getsalaryreportMdl = function (data, callback) {
            ELSE h.helper_name END AS name,
       CASE WHEN x.person_type = 'driver' THEN d.driver_name ELSE h.helper_name END AS dl_name,
       CASE WHEN x.person_type = 'driver' THEN d.driver_id_number ELSE h.helper_id_number END AS id_number,
+      MAX(CASE WHEN x.person_type = 'driver' THEN d.on_attendance ELSE h.on_attendance END) AS on_attendance,
       SUM(x.role = 'driver1' AND x.halt = 0) AS driver1_count,
       SUM(x.role = 'driver2' AND x.halt = 0) AS driver2_count,
       SUM(x.halt = 0) AS totalduties,
@@ -7365,8 +7372,10 @@ exports.getsalaryreportMdl = function (data, callback) {
           id_number: r.id_number || '',
           name: r.name || ('#' + r.person_id),
           dl_name: r.dl_name || '',
-          // "VD" in the name marks a van driver (e.g. "VD Karre Babu").
-          is_van: r.person_type === 'driver' && require('./salaryModel').isVanName(r.name, r.dl_name),
+          // On Staff Attendance (Masters > Staff; by default "VD" in a driver's
+          // name, e.g. "VD Karre Babu"): paid on Monthly Salaries, not here.
+          is_van: r.person_type === 'driver' && require('./attendanceModel').onAttendance('driver', { on_attendance: r.on_attendance, nickname: r.name, driver_name: r.dl_name }),
+          is_monthly: require('./attendanceModel').onAttendance(r.person_type, { on_attendance: r.on_attendance, nickname: r.name, driver_name: r.dl_name }),
           driver1_count: Number(r.driver1_count) || 0,
           driver2_count: Number(r.driver2_count) || 0,
           totalduties: duties,
@@ -11757,6 +11766,7 @@ exports.adddrivereditMdl = function (
   };
   // Only when the form sends it: other callers (Excel import) leave it as is.
   if (data.trips_per_day !== undefined) dta.trips_per_day = tripsPerDay(data.trips_per_day);
+  if (data.monthly_target_trips !== undefined) dta.monthly_target_trips = monthlyTargetTrips(data.monthly_target_trips);
 
   // const dta = {
   //     driver_id_number: data.driveridnumber,

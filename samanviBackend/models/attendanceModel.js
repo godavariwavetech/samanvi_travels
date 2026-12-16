@@ -42,6 +42,12 @@ sqldb.query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHE
     if (aErr) console.log('[DB] staff_attendance.person_type migration:', aErr.message);
   });
 });
+// A helper switched on to attendance keeps their monthly salary here.
+sqldb.query(`CREATE TABLE IF NOT EXISTS helper_monthly_salary (
+  helper_id INT NOT NULL PRIMARY KEY,
+  monthly_salary DECIMAL(12,2) NOT NULL DEFAULT 0,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+)`, function (err) { if (err) console.log('[DB] helper_monthly_salary migration:', err.message); });
 sqldb.query(`CREATE TABLE IF NOT EXISTS van_driver_salary (
   driver_id INT NOT NULL PRIMARY KEY,
   monthly_salary DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -64,37 +70,60 @@ sqldb.query(`CREATE TABLE IF NOT EXISTS monthly_salary_rates (
 // Months before the first one set carry the value the person had then.
 var BASE_MONTH = '2000-01';
 
-// '12' = staff 12, 'd12' = van driver 12; null when it is neither.
+// '12' = staff 12, 'd12' = driver 12, 'h12' = helper 12; null when it is none.
 function parsePerson(key) {
-  var m = /^(d?)([1-9]\d*)$/.exec(String(key == null ? '' : key));
-  return m ? { type: m[1] ? 'driver' : 'staff', id: Number(m[2]) } : null;
+  var m = /^([dh]?)([1-9]\d*)$/.exec(String(key == null ? '' : key));
+  return m ? { type: m[1] === 'd' ? 'driver' : m[1] === 'h' ? 'helper' : 'staff', id: Number(m[2]) } : null;
 }
+
+// Whether a person is on Staff Attendance (and so paid a monthly salary on it
+// instead of per duty): the Attendance switch in Masters > Staff, or when it
+// was never switched, the old rule - every staff member, drivers with "VD" in
+// the name (van drivers), no helpers.
+function onAttendance(type, row) {
+  var own = row.on_attendance == null || row.on_attendance === '' ? null : Number(row.on_attendance);
+  if (type === 'staff') return own !== 0;
+  if (type === 'driver') return own === 1 || (own == null && require('./salaryModel').isVanName(row.nickname, row.driver_name));
+  return own === 1;
+}
+exports.onAttendance = onAttendance;
 
 // Everyone paid monthly: staff, then van drivers (not terminated). is_active
 // says whether they are switched on in Masters > Staff; the attendance screens
 // leave the inactive ones out.
 function listPeople(callback) {
   sqldb.query(`SELECT s.id, s.idNumber AS id_number, COALESCE(NULLIF(TRIM(s.fullName), ''), s.nickName) AS name,
-      s.designation, s.mobile, COALESCE(s.monthly_salary, 0) AS monthly_salary, COALESCE(s.is_active, 1) AS is_active
+      s.designation, s.mobile, COALESCE(s.monthly_salary, 0) AS monthly_salary, COALESCE(s.is_active, 1) AS is_active, s.on_attendance
     FROM staff_register s WHERE s.d_in = 0 ORDER BY s.fullName`, function (err, staff) {
     if (err) return callback(err);
     sqldb.query(`SELECT d.*, COALESCE(v.monthly_salary, 0) AS van_monthly_salary
       FROM driver_register d LEFT JOIN van_driver_salary v ON v.driver_id = d.id
       WHERE d.d_in = 0 ORDER BY d.nickname`, function (dErr, drivers) {
       if (dErr) return callback(dErr);
-      var isVan = require('./salaryModel').isVanName;
+      sqldb.query(`SELECT h.id, h.helper_id_number, h.helper_name, h.nickname, h.mobile_number, h.is_active, h.on_attendance, COALESCE(m.monthly_salary, 0) AS helper_monthly_salary
+        FROM helper_register h LEFT JOIN helper_monthly_salary m ON m.helper_id = h.id
+        WHERE h.d_in = 0 ORDER BY h.helper_name`, function (hErr, helpers) {
+      if (hErr) return callback(hErr);
       require('./mainModel').readDutyRates(function (rErr, rates) {
       if (rErr) return callback(rErr);
       var defaultPerDay = Math.max(1, Number(rates && rates.van_trips_per_day) || 4);
       var out = (staff || []).map(function (s) {
-        return { staff_id: s.id, person_type: 'staff', person_id: s.id, id_number: s.id_number, name: s.name, dl_name: '', designation: s.designation, mobile: s.mobile, monthly_salary: s.monthly_salary, is_active: Number(s.is_active) !== 0, trips_per_day: null };
+        return { staff_id: s.id, person_type: 'staff', person_id: s.id, id_number: s.id_number, name: s.name, dl_name: '', designation: s.designation, mobile: s.mobile, monthly_salary: s.monthly_salary, is_active: Number(s.is_active) !== 0, on_attendance: onAttendance('staff', s), trips_per_day: null };
       });
-      (drivers || []).filter(function (d) { return isVan(d.nickname, d.driver_name); }).forEach(function (d) {
-        out.push({ staff_id: 'd' + d.id, person_type: 'driver', person_id: d.id, id_number: d.driver_id_number, name: String(d.nickname || d.driver_name || '').trim(), dl_name: d.driver_name || '', designation: 'Van Driver', mobile: d.mobile_number || '', monthly_salary: d.van_monthly_salary, is_active: d.is_active == null || Number(d.is_active) !== 0,
+      (drivers || []).forEach(function (d) {
+        out.push({ staff_id: 'd' + d.id, person_type: 'driver', person_id: d.id, id_number: d.driver_id_number, name: String(d.nickname || d.driver_name || '').trim(), dl_name: d.driver_name || '', designation: require('./salaryModel').isVanName(d.nickname, d.driver_name) ? 'Van Driver' : 'Driver', mobile: d.mobile_number || '', monthly_salary: d.van_monthly_salary, is_active: d.is_active == null || Number(d.is_active) !== 0,
+          on_attendance: onAttendance('driver', d),
           // Their own trips a day from Masters > Staff, else the Duty Rates default.
-          trips_per_day: Number(d.trips_per_day) > 0 ? Number(d.trips_per_day) : defaultPerDay, trips_per_day_own: Number(d.trips_per_day) > 0 });
+          trips_per_day: Number(d.trips_per_day) > 0 ? Number(d.trips_per_day) : defaultPerDay, trips_per_day_own: Number(d.trips_per_day) > 0,
+          // Trips a month for the full salary (pays by the month instead of by the day).
+          monthly_target_trips: Number(d.monthly_target_trips) > 0 ? Number(d.monthly_target_trips) : null });
+      });
+      (helpers || []).forEach(function (h) {
+        out.push({ staff_id: 'h' + h.id, person_type: 'helper', person_id: h.id, id_number: h.helper_id_number, name: String(h.nickname || h.helper_name || '').trim(), dl_name: h.helper_name || '', designation: 'Helper', mobile: h.mobile_number || '', monthly_salary: h.helper_monthly_salary, is_active: h.is_active == null || Number(h.is_active) !== 0,
+          on_attendance: onAttendance('helper', h), trips_per_day: null });
       });
       callback(null, out);
+      });
       });
     });
   });
@@ -126,7 +155,7 @@ exports.dayMdl = function (data, callback) {
       if (aErr) return callback(aErr);
       var by = {};
       (marks || []).forEach(function (m) { by[m.person_type + '|' + m.staff_id] = m; });
-      callback(null, { status: 200, data: people.filter(function (p) { return p.is_active || by[p.person_type + '|' + p.person_id]; }).map(function (p) {
+      callback(null, { status: 200, data: people.filter(function (p) { return (p.is_active && p.on_attendance) || by[p.person_type + '|' + p.person_id]; }).map(function (p) {
         var m = by[p.person_type + '|' + p.person_id] || {};
         return Object.assign({}, p, { status: m.status || null, remarks: m.remarks || null, marked_by_name: m.marked_by_name || null, marked_at: m.marked_at || null });
       }) });
@@ -224,7 +253,7 @@ function registerRows(from, to, callback) {
         (rates || []).forEach(function (x) { rate[x.person_type + '|' + x.person_id] = x; });
         // An inactive person stays in only for a range where they have marks, so
         // the days already marked are still seen and paid.
-        callback(null, people.filter(function (p) { return p.is_active || by[p.person_type + '|' + p.person_id]; })
+        callback(null, people.filter(function (p) { return (p.is_active && p.on_attendance) || by[p.person_type + '|' + p.person_id]; })
           .map(function (p) {
             var k = p.person_type + '|' + p.person_id, r = rate[k];
             return Object.assign({}, p, {
@@ -263,6 +292,43 @@ exports.setActiveMdl = function (data, callback) {
   });
 };
 
+// Masters > Staff: put a staff member, driver or helper on Staff Attendance
+// (monthly salary on attendance) or take them off it (per-duty pay).
+exports.setAttendanceMdl = function (data, callback) {
+  var table = { staff: 'staff_register', driver: 'driver_register', helper: 'helper_register' }[String(data.staff_type || '')];
+  var id = Number(data.id);
+  if (!table || !Number.isSafeInteger(id) || id <= 0) return callback(null, { status: 400, message: 'Person not found' });
+  var on = data.on_attendance === true || data.on_attendance === 1 || data.on_attendance === '1' ? 1 : 0;
+  sqldb.query('UPDATE ' + table + ' SET on_attendance = ? WHERE id = ? AND d_in = 0', [on, id], function (err, res) {
+    if (err) return callback(err);
+    if (!res || !res.affectedRows) return callback(null, { status: 404, message: 'Person not found' });
+    callback(null, { status: 200, message: on ? 'On Staff Attendance: paid a monthly salary on attendance' : 'Off Staff Attendance: paid per duty' });
+  });
+};
+
+// Masters > Staff: each person's attendance switch, monthly salary (this
+// month's), trips a day and monthly target trips, keyed by staff_id.
+exports.payInfoMdl = function (data, callback) {
+  listPeople(function (err, people) {
+    if (err) return callback(err);
+    var month = todayIST().slice(0, 7);
+    sqldb.query(`SELECT r.person_type, r.person_id, r.amount FROM monthly_salary_rates r
+      WHERE r.from_month = (SELECT MAX(r2.from_month) FROM monthly_salary_rates r2
+        WHERE r2.person_type = r.person_type AND r2.person_id = r.person_id AND r2.from_month <= ?)`, [month], function (sErr, rates) {
+      if (sErr) return callback(sErr);
+      var rate = {};
+      (rates || []).forEach(function (x) { rate[x.person_type + '|' + x.person_id] = Number(x.amount); });
+      var out = {};
+      people.forEach(function (p) {
+        var k = p.person_type + '|' + p.person_id;
+        out[p.staff_id] = { on_attendance: !!p.on_attendance, monthly_salary: rate[k] != null ? rate[k] : Number(p.monthly_salary) || 0,
+          trips_per_day: p.trips_per_day, monthly_target_trips: p.monthly_target_trips || null };
+      });
+      callback(null, { status: 200, data: out, month: month });
+    });
+  });
+};
+
 // Set a monthly salary from a month on (data.month 'YYYY-MM', this month when
 // not given). Later months that have their own value keep it.
 exports.setSalaryMdl = function (data, callback) {
@@ -273,11 +339,13 @@ exports.setSalaryMdl = function (data, callback) {
   var month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(data.month || '')) ? String(data.month) : todayIST().slice(0, 7);
   var current = person.type === 'driver'
     ? 'SELECT d.id, COALESCE(v.monthly_salary, 0) AS amt FROM driver_register d LEFT JOIN van_driver_salary v ON v.driver_id = d.id WHERE d.id = ? AND d.d_in = 0'
+    : person.type === 'helper'
+    ? 'SELECT h.id, COALESCE(m.monthly_salary, 0) AS amt FROM helper_register h LEFT JOIN helper_monthly_salary m ON m.helper_id = h.id WHERE h.id = ? AND h.d_in = 0'
     : 'SELECT id, COALESCE(monthly_salary, 0) AS amt FROM staff_register WHERE id = ? AND d_in = 0';
   sqldb.query(current + '; SELECT COUNT(*) AS n FROM monthly_salary_rates WHERE person_type = ? AND person_id = ?', [person.id, person.type, person.id], function (err, res) {
     if (err) return callback(err);
     var who = res[0] && res[0][0];
-    if (!who) return callback(null, { status: 404, message: person.type === 'driver' ? 'Van driver not found' : 'Staff not found' });
+    if (!who) return callback(null, { status: 404, message: person.type === 'driver' ? 'Driver not found' : person.type === 'helper' ? 'Helper not found' : 'Staff not found' });
     // The first month ever set: the months before it keep the value they had.
     var base = !Number(res[1][0].n) && Number(who.amt) > 0 && month > BASE_MONTH ? [[person.type, person.id, BASE_MONTH, Number(who.amt)]] : [];
     sqldb.query('INSERT INTO monthly_salary_rates (person_type, person_id, from_month, amount) VALUES ? ON DUPLICATE KEY UPDATE amount = VALUES(amount)',
@@ -296,6 +364,13 @@ exports.setSalaryMdl = function (data, callback) {
 };
 
 function writeSalaryColumn(person, amount, callback) {
+  if (person.type === 'helper') {
+    return sqldb.query('INSERT INTO helper_monthly_salary (helper_id, monthly_salary) SELECT id, ? FROM helper_register WHERE id = ? AND d_in = 0 ON DUPLICATE KEY UPDATE monthly_salary = VALUES(monthly_salary)', [amount, person.id], function (err, res) {
+      if (err) return callback(err);
+      if (!res || !res.affectedRows) return callback(null, { status: 404, message: 'Helper not found' });
+      callback(null, { status: 200, message: 'Monthly salary saved' });
+    });
+  }
   if (person.type === 'driver') {
     return sqldb.query('INSERT INTO van_driver_salary (driver_id, monthly_salary) SELECT id, ? FROM driver_register WHERE id = ? AND d_in = 0 ON DUPLICATE KEY UPDATE monthly_salary = VALUES(monthly_salary)', [amount, person.id], function (err, res) {
       if (err) return callback(err);
