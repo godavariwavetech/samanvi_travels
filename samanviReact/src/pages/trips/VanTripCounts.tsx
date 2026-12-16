@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { X, Truck, User } from 'lucide-react'
+import { X, Truck, User, ChevronDown } from 'lucide-react'
 import { GlassCard, DataTable, Badge, Label, DateRangePicker, TopNavTabs, FormModal } from '@/components/shared'
 import type { Column } from '@/components/shared'
 import { formatDate, todayISO } from '@/lib/utils'
@@ -67,6 +67,8 @@ export function VanTripCounts({ trips }: { trips: any[] }) {
   const [view, setView] = useState<View>('By Van')
   const [range, setRange] = useState({ from: firstOfMonth(), to: todayISO() })
   const [open, setOpen] = useState<Group | null>(null)
+  // Sits under the trip records, closed until someone opens it.
+  const [expanded, setExpanded] = useState(false)
 
   const inRange = useMemo(() => trips
     .filter((t) => String(t.vehicle_type ?? '') === 'van')
@@ -143,12 +145,22 @@ export function VanTripCounts({ trips }: { trips: any[] }) {
 
   return (
     <GlassCard className="p-5" colorBar="bg-gradient-to-r from-teal-400 to-cyan-500">
-      <div className="flex items-end justify-between gap-4 flex-wrap mb-4">
+      <button type="button" onClick={() => setExpanded((x) => !x)} aria-expanded={expanded}
+        title={expanded ? 'Hide the van trip count' : 'Show the van trip count'}
+        className="w-full flex items-center justify-between gap-3 text-left">
+        <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+          {view === 'By Van' ? <Truck className="w-4 h-4 text-teal-600" /> : <User className="w-4 h-4 text-teal-600" />}
+          Van Trip Count {view === 'By Van' ? 'per Van' : 'per Driver'}
+          {!expanded && <span className="text-xs font-medium text-slate-400">({inRange.length} trips, {formatDate(range.from)} to {formatDate(range.to)})</span>}
+        </h3>
+        <span className="flex items-center gap-1 text-xs font-semibold text-blue-600 shrink-0">
+          {expanded ? 'Hide' : 'Show'}
+          <ChevronDown className={`w-4 h-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+        </span>
+      </button>
+      {expanded && (<>
+      <div className="flex items-end justify-between gap-4 flex-wrap mb-4 mt-2">
         <div className="min-w-0 flex-1 basis-[22rem]">
-          <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-            {view === 'By Van' ? <Truck className="w-4 h-4 text-teal-600" /> : <User className="w-4 h-4 text-teal-600" />}
-            Van Trip Count {view === 'By Van' ? 'per Van' : 'per Driver'}
-          </h3>
           <p className="text-xs text-slate-500 mt-1 break-words">
             Every saved van trip from {formatDate(range.from)} to {formatDate(range.to)} ({inRange.length} trips). Click a {view === 'By Van' ? 'van' : 'driver'} to see the trips.
             {view === 'By Driver' && ' A trip counts for each driver on it (Driver 1 and Driver 2), so the driver total can be more than the trip count.'}
@@ -168,6 +180,7 @@ export function VanTripCounts({ trips }: { trips: any[] }) {
         </div>
       </div>
       <DataTable columns={columns} data={groups} footer={footer} paginated pageSize={25} />
+      </>)}
 
       {open && (
         <FormModal size="2xl">

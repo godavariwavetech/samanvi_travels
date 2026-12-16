@@ -1358,9 +1358,6 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
         )}
       </AnimatePresence>
 
-      {/* ── Van trip count per van / per driver ── */}
-      {vehicleType === 'Van' && <VanTripCounts trips={allTrips} />}
-
       {/* ── Trip Records Table ── */}
       <DataTable
         title={`${vehicleType} Trip Records (${shownTrips.length})`}
@@ -1382,6 +1379,9 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
           </div>
         )}
       />
+
+      {/* ── Van trip count per van / per driver (at the bottom, closed until opened) ── */}
+      {vehicleType === 'Van' && <VanTripCounts trips={allTrips} />}
 
       </div>
 
