@@ -3234,6 +3234,8 @@ exports.getexpensesMdl = function (data, callback) {
   -- Off the service route the trip ran: Up/Down for a bus, Pick/Drop for a van.
   COALESCE(NULLIF(t.up_down, ''), dn.up_down) AS up_down, dn.trip_type AS pick_drop,
   ${VAN_STOPS_SQL}
+  -- The other services merged into this van trip: No. of Trips counts them.
+  (SELECT GROUP_CONCAT(ms.service_no_id ORDER BY ms.id) FROM trip_merged_services ms WHERE ms.trip_id = t.id) AS merged_service_ids,
   -- The route's rates, so an unfiled trip can show what it is expected to pay.
   dn.driverOneBeta AS rt_driver1_beta, dn.driverTwoBeta AS rt_driver2_beta, dn.helperBeta AS rt_helper_beta, dn.conductorBeta AS rt_conductor_beta, dn.parkingAmount AS rt_parking,
   -- Approval of the trip's voucher (Voucher Approvals), which locks the expense
@@ -3738,6 +3740,8 @@ exports.getexpensesfiltere = function (data, callback) {
   -- Off the service route the trip ran: Up/Down for a bus, Pick/Drop for a van.
   COALESCE(NULLIF(t.up_down, ''), dn.up_down) AS up_down, dn.trip_type AS pick_drop,
   ${VAN_STOPS_SQL}
+  -- The other services merged into this van trip: No. of Trips counts them.
+  (SELECT GROUP_CONCAT(ms.service_no_id ORDER BY ms.id) FROM trip_merged_services ms WHERE ms.trip_id = t.id) AS merged_service_ids,
   -- The route's rates, so an unfiled trip can show what it is expected to pay.
   dn.driverOneBeta AS rt_driver1_beta, dn.driverTwoBeta AS rt_driver2_beta, dn.helperBeta AS rt_helper_beta, dn.conductorBeta AS rt_conductor_beta, dn.parkingAmount AS rt_parking,
   -- Approval of the trip's voucher (Voucher Approvals), which locks the expense
