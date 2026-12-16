@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { Search, Printer, Eye, Edit2, FileText, Trash2, AlertCircle, History, CheckCircle, ShieldCheck } from 'lucide-react'
+import { Search, Printer, Eye, Edit2, FileText, Trash2, AlertCircle, History, CheckCircle, ShieldCheck, RefreshCw } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { GlassCard } from './GlassCard'
 import { Button } from './Button'
 import { Input } from './Input'
@@ -84,6 +85,12 @@ interface DataTableProps<T extends Record<string, unknown>> {
   /** Opt-in totals row under the table: given the rows left after search and
    *  filters, return a cell per column key (keys left out stay blank). */
   footer?: (rows: T[]) => Partial<Record<string, ReactNode>>
+  /** Refresh button: reloads the table's data without reloading the page, so
+   *  the page's dates, tabs, filters, search and ticks stay as they are. By
+   *  default it refetches every query the page has open; a page with its own
+   *  loading passes this instead. Set refreshable={false} to hide it. */
+  onRefresh?: () => unknown
+  refreshable?: boolean
 }
 
 function buildPageList(current: number, total: number): (number | '…')[] {
@@ -182,7 +189,17 @@ export function DataTable<T extends Record<string, unknown>>({
   exportTitle,
   onExport,
   footer,
+  onRefresh,
+  refreshable = true,
 }: DataTableProps<T>) {
+  const queryClient = useQueryClient()
+  const [refreshing, setRefreshing] = useState(false)
+  const refresh = async () => {
+    if (refreshing) return
+    setRefreshing(true)
+    try { await (onRefresh ? onRefresh() : queryClient.refetchQueries({ type: 'active' })) } catch { /* the page's own query shows its error */ }
+    finally { setRefreshing(false) }
+  }
   const permissions = usePermissions()
   // Authorize / Approve rights live on other screens (Trip Approvals), so the
   // page decides those per row through rowActionAllowed.
@@ -421,6 +438,13 @@ export function DataTable<T extends Record<string, unknown>>({
             </button>
           )}
 
+          {refreshable && (
+            <button type="button" onClick={refresh} disabled={refreshing} title="Refresh this table (keeps your dates, filters and selections)"
+              className="inline-flex items-center gap-1.5 h-9 sm:h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-blue-600 transition-colors flex-shrink-0 disabled:opacity-60">
+              <RefreshCw className={cn('w-4 h-4', refreshing && 'animate-spin')} />
+              <span className="hidden sm:inline">{refreshing ? 'Refreshing…' : 'Refresh'}</span>
+            </button>
+          )}
           {exportable && <ExportMenu onExport={handleExport} disabled={loading || filtered.length === 0} />}
         </div>
       </div>
