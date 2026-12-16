@@ -1,12 +1,13 @@
 import { usePermissions } from '@/lib/usePermissions'
 ﻿import { useState, useMemo } from 'react'
-import { tripDrivers } from '@/lib/tripDrivers'
+import { tripDrivers, tripLineCodes, tripLineCodeList, vanTripCount } from '@/lib/tripDrivers'
+import { LineCodeChips } from '@/components/shared/LineCodeChips'
 import { motion, AnimatePresence } from 'motion/react'
 import { CheckCircle, XCircle, Clock, X, User, FileText, ShieldCheck, Pencil } from 'lucide-react'
 import { useCanReviseApproved } from '@/lib/approvedEditors'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { GlassCard, Button, Label, DataTable, Badge, PageHeader, DateRangePicker, ApprovalStatusTabs, ApprovalRowActions, ApprovalBulkButtons, ApprovalModalButtons, RejectionReasonNote } from '@/components/shared'
+import { GlassCard, Button, Label, DataTable, Badge, PageHeader, DateRangePicker, TopNavTabs, ApprovalStatusTabs, ApprovalRowActions, ApprovalBulkButtons, ApprovalModalButtons, RejectionReasonNote } from '@/components/shared'
 import type { Column, ApprovalTab } from '@/components/shared'
 import { tripsService } from '@/services/trips.service'
 import { formatDate, todayISO, localDateTime } from '@/lib/utils'
@@ -54,6 +55,8 @@ export default function AdminApprovalsPage() {
   const [datesChosen, setDatesChosen] = useState(false)
   const chooseDates = (r: { from: string; to: string }) => { setApplied(r); setDatesChosen(true) }
   const [colFilters, setColFilters] = useState<Record<string, string[]>>({})
+  // Bus and van trips are reviewed apart, each with its own columns.
+  const [vehicle, setVehicle] = useState<'Bus' | 'Van'>('Bus')
   const qc = useQueryClient()
   const canReviseApproved = useCanReviseApproved()
 
@@ -110,7 +113,10 @@ export default function AdminApprovalsPage() {
     onError: () => toast.error('Server error'),
   })
 
-  const allTrips: any[] = tripData?.data ?? []
+  const everyTrip: any[] = tripData?.data ?? []
+  const isVanTrip = (t: any) => String(t.vehicle_type ?? '') === 'van'
+  const allTrips = useMemo(() => everyTrip.filter((t) => isVanTrip(t) === (vehicle === 'Van')), [everyTrip, vehicle])
+  const vanCount = everyTrip.filter(isVanTrip).length
 
   // Approve the selected trips one after another, as Fuel does.
   const runBulk = async (rows: any[]) => {
@@ -150,13 +156,18 @@ export default function AdminApprovalsPage() {
       if (applied.from && d < applied.from) return false
       if (applied.to && d > applied.to) return false
       return true
-    })
+    // Latest trip date on top on every tab (then the latest trip number).
+    }).sort((a, b) => String(b.trip_date ?? b.cts ?? '').slice(0, 10).localeCompare(String(a.trip_date ?? a.cts ?? '').slice(0, 10))
+      || String(b.c_number ?? '').localeCompare(String(a.c_number ?? ''))
+      || (Number(b.id) || 0) - (Number(a.id) || 0))
   }, [allTrips, tab, applied])
 
   // Debit / credit ledgers as lists, so the column filters see each ledger.
   const rows = useMemo(() => filtered.map((t) => ({
     ...t,
     _drivers: tripDrivers(t),
+    _line: tripLineCodes(t),
+    _trips: vanTripCount(t),
     debit_ledger_name: ledgerLines(t, 'debit').map((l) => l.name),
     credit_ledger_name: ledgerLines(t, 'credit').map((l) => l.name),
     _debit: ledgerLines(t, 'debit'), _credit: ledgerLines(t, 'credit'),
@@ -173,6 +184,7 @@ export default function AdminApprovalsPage() {
   // Same columns, in the same order, as the Trip Records table on Trip Creation;
   // the money columns are picked out with a green header.
   const authStage = tab === 'To Authorize' || tab === 'Authorized'
+  const isVan = vehicle === 'Van'
   // Each ledger on its own line with its amount under the name.
   const ledgerCell = (lines: { name: string; amount: number }[]) => !lines?.length ? <span className="text-slate-300">—</span> : (
     <div className="space-y-1.5">
@@ -187,11 +199,6 @@ export default function AdminApprovalsPage() {
   const buildCols = (): Column[] => [
     { label: 'Sl No', key: '_sl', align: 'center', render: (_v, _r, i) => i + 1 },
     {
-      label: 'Vehicle Type', key: 'vehicle_type', filterable: true,
-      filterOptions: [{ label: 'bus', value: 'bus' }, { label: 'van', value: 'van' }],
-      render: (_v, r: any) => r.vehicle_type === 'van' ? <Badge variant="purple">Van</Badge> : <Badge variant="info">Bus</Badge>,
-    },
-    {
       label: 'Ref ID', key: 'c_number', ownRefRender: true, filterable: true,
       render: (v, r: any) => (
         <button type="button" onClick={() => r.c_number && setViewTrip(r)}
@@ -204,16 +211,25 @@ export default function AdminApprovalsPage() {
       filterOptions: [{ label: 'Running', value: 'Running' }, { label: 'Full Trip', value: 'Full Trip' }, { label: 'Road Service', value: 'Road Service' }, { label: 'Halt', value: 'Halt' }],
       render: (v) => <Badge variant={v === 'Halt' ? 'danger' : v === 'Full Trip' ? 'info' : v === 'Road Service' ? 'purple' : 'success'}>{String(v ?? 'Running')}</Badge>,
     },
-    { label: 'Bus No', key: 'bus_no', filterable: true, render: (v) => <span className="font-semibold">{String(v ?? '—')}</span> },
+    { label: isVan ? 'Van No' : 'Bus No', key: 'bus_no', filterable: true, render: (v) => <span className="font-semibold">{String(v ?? '—')}</span> },
     { label: 'Service For', key: 'trip_for', filterable: true, render: dash },
-    { label: 'Service No', key: 'service_no', filterable: true, render: dash },
-    { label: 'Up/Down', key: 'up_down', filterable: true, render: dash },
-    { label: 'Driver 1', key: 'driver1_name', filterable: true, render: (v, r: any) => dash(v || r.opt_driver1_name) },
-    { label: 'Driver 2', key: 'driver2_name', filterable: true, render: (v, r: any) => dash(v || r.opt_driver2_name) },
-    // One filter for a driver's every trip, as Driver 1 or Driver 2 (as Salary counts them).
-    { label: 'Driver (1 or 2)', key: '_drivers', filterable: true, render: (v) => dash((v as string[] | undefined)?.join(' / ')) },
-    { label: 'Helper', key: 'helper_name', filterable: true, render: (v, r: any) => dash(v || r.opt_helper_name) },
-    { label: 'Conductor', key: 'conductor_name', filterable: true, render: dash },
+    // A van trip's services read in its line codes (service · code (start) · Pick/Drop).
+    ...(isVan ? [
+      { label: 'Line Code', key: '_line', filterable: true, render: (_v: unknown, r: any) => <LineCodeChips codes={tripLineCodeList(r)} /> } as Column,
+      { label: 'No. of Trips', key: '_trips', align: 'center', filterable: true, render: (v: unknown) => <span className="font-bold text-blue-700">{String(v ?? 0)}</span> } as Column,
+      { label: 'Driver', key: 'driver1_name', filterable: true, render: (v: unknown, r: any) => dash(v || r.opt_driver1_name) } as Column,
+      { label: 'Hirer / Opting', key: 'hirer_name', filterable: true, render: (v: unknown, r: any) => dash(v || r.opt_driver1_name) } as Column,
+    ] : [
+      { label: 'Service No', key: 'service_no', filterable: true, render: dash } as Column,
+      { label: 'Up/Down', key: 'up_down', filterable: true, render: dash } as Column,
+      { label: 'Driver 1', key: 'driver1_name', filterable: true, render: (v: unknown, r: any) => dash(v || r.opt_driver1_name) } as Column,
+      { label: 'Driver 2', key: 'driver2_name', filterable: true, render: (v: unknown, r: any) => dash(v || r.opt_driver2_name) } as Column,
+      // One filter for a driver's every trip, as Driver 1 or Driver 2 (as Salary
+      // counts them) - not on To Authorize, where Driver 1 / Driver 2 are enough.
+      ...(tab === 'To Authorize' ? [] : [{ label: 'Driver (1 or 2)', key: '_drivers', filterable: true, render: (v: unknown) => dash((v as string[] | undefined)?.join(' / ')) } as Column]),
+      { label: 'Helper', key: 'helper_name', filterable: true, render: (v: unknown, r: any) => dash(v || r.opt_helper_name) } as Column,
+      { label: 'Conductor', key: 'conductor_name', filterable: true, render: dash } as Column,
+    ]),
     { label: 'Paid To', key: 'paid_to_name', filterable: true, render: dash },
     ...(authStage ? [] : [
       { label: 'Amount', key: 'booking_amount', headerClassName: 'bg-emerald-600', render: (v: unknown, r: any) => money(v || r.total_amount) } as Column,
@@ -258,6 +274,10 @@ export default function AdminApprovalsPage() {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-5">
       <PageHeader title="Trip Approvals" subtitle="Review pending trips and approve or reject them" />
 
+      <TopNavTabs tabs={['Bus', 'Van']} activeTab={vehicle}
+        onChange={(v) => { setVehicle(v as 'Bus' | 'Van'); setSelectedTrips([]); setColFilters({}) }} />
+      <p className="-mt-3 text-xs text-slate-500">{everyTrip.length - vanCount} bus trips · {vanCount} van trips. The counts below are for {vehicle.toLowerCase()} trips.</p>
+
       <ApprovalStatusTabs tab={tab} onChange={changeTab} counts={tabCounts} leading={leadingTabs} />
 
       {/* Date filter */}
@@ -276,7 +296,7 @@ export default function AdminApprovalsPage() {
 
       {/* Table */}
       <DataTable
-        title={tab === 'To Authorize' ? `Trips To Authorize (${filtered.length})` : tab === 'Authorized' ? `Authorized Trips (${filtered.length})` : tab === 'pending' ? `Trips Awaiting Approval (${filtered.length})` : tab === 'approved' ? `Approved Trips (${filtered.length})` : `Rejected Trips (${filtered.length})`}
+        title={`${vehicle} ` + (tab === 'To Authorize' ? `Trips To Authorize (${filtered.length})` : tab === 'Authorized' ? `Authorized Trips (${filtered.length})` : tab === 'pending' ? `Trips Awaiting Approval (${filtered.length})` : tab === 'approved' ? `Approved Trips (${filtered.length})` : `Rejected Trips (${filtered.length})`)}
         columns={buildCols()}
         data={rows}
         actions={[]}
