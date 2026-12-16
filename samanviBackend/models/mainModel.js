@@ -5751,18 +5751,15 @@ exports.mergeVanTripsByDriver = function (trip_date, rows, callback) {
     order.forEach(function (k) {
       var list = groups[k];
       var target = savedByKey[k];
-      // The driver's trip on this van is already filed, authorized or approved:
-      // it takes no more services, so the new rows make a trip of their own.
-      if (target && (Number(target.status) === 1 || target.authorized_at || Number(target.admin_status) === 1 || Number(target.admin_status) === 2)) target = null;
+      // The driver's trip on this van is already filed or approved: it takes no
+      // more services, so the new rows make a trip of their own. An authorized
+      // one takes them and is authorized again (unauthorizeIfMixed).
+      if (target && (Number(target.status) === 1 || Number(target.admin_status) === 1 || Number(target.admin_status) === 2)) target = null;
       var base = target ? null : list[0];
       // Same driver and same van (the key holds both), so every row merges.
       var ok = target ? list : list.slice(1);
       if (!ok.length) return;
       if (target) {
-        if (Number(target.status) === 1 || target.authorized_at || Number(target.admin_status) === 1 || Number(target.admin_status) === 2) {
-          ok.forEach(function (r) { drop(r); result.problems.push(s(r.service_no) + ': ' + who(r) + ' already has trip ' + target.c_number + ' that day, whose expense is filed or approved - it cannot take another service'); });
-          return;
-        }
         var t = { service_no: target.service_no, line_code: target.line_code, amount: parseFloat(target.booking_amount) || 0, remarks: target.remarks };
         ok.forEach(function (r) {
           drop(r);
@@ -5799,7 +5796,12 @@ exports.mergeVanTripsByDriver = function (trip_date, rows, callback) {
       });
       sqldb.query(q, p, function (e) {
         if (e && !failed) failed = e;
-        if (++n === updates.length) callback(failed, failed ? null : result);
+        var fin = function () { if (++n === updates.length) callback(failed, failed ? null : result); };
+        if (e || !u.target.authorized_at) return fin();
+        unauthorizeIfMixed(sqldb, u.target, false, 'service ' + u.services.map(function (m) { return m.service_no; }).join(', '), 'System', function (e2) {
+          if (e2 && !failed) failed = e2;
+          fin();
+        });
       });
     });
   });
@@ -17180,19 +17182,35 @@ function recomputeVanServices(q, tripId, cb) {
   });
 }
 // The live, open van trip the driver already has on this van that date (not
-// `excludeId`), with the same authorization state, or null.
-function findVanTripFor(q, row, excludeId, authorized, cb) {
+// `excludeId`), or null. Authorized or not, it takes the service; see
+// unauthorizeIfMixed for what that does to its authorization.
+function findVanTripFor(q, row, excludeId, cb) {
   var key = exports.vanTripKey(Object.assign({}, row, { vehicle_type: 'van' }));
   if (!key || vanSpecial(row.trip_run_status)) return cb(null, null);
   q.query("SELECT t.*, " + vanAuthSel() + " FROM trip_created t WHERE t.d_in = 0 AND t.vehicle_type = 'van' AND t.trip_date = ? AND t.id <> ? AND COALESCE(t.trip_run_status, '') NOT IN ('Halt', 'Road Service') AND (t.driver1_id = ? OR t.opt_driver1_mobile = ?) ORDER BY t.id",
     [vanS(row.trip_date).slice(0, 10), Number(excludeId) || 0, vanS(row.driver1_id) || '-', vanS(row.opt_driver1_mobile) || '-'], function (e, rows) {
       if (e) return cb(e);
       var hit = (rows || []).filter(function (t) {
-        return exports.vanTripKey(Object.assign({}, t, { vehicle_type: 'van' })) === key && vanUnlocked(t) && (Number(t.authorized) > 0) === !!authorized;
+        return exports.vanTripKey(Object.assign({}, t, { vehicle_type: 'van' })) === key && vanUnlocked(t);
       })[0];
       cb(null, hit || null);
     });
 }
+// A trip is authorized only for what was authorized: when a service that was
+// not joins an authorized trip, the trip's authorization is taken off (with a
+// note) and the whole trip is authorized again in one go.
+function unauthorizeIfMixed(q, to, joinedAuthorized, svc, by, cb) {
+  if (!tripAuthTable.present || joinedAuthorized) return cb(null);
+  q.query('SELECT authorized_by_name, authorized_at FROM trip_authorizations WHERE c_number = ? LIMIT 1', [to.c_number], function (e, ar) {
+    if (e || !ar || !ar.length) return cb(e || null);
+    q.query('DELETE FROM trip_authorizations WHERE c_number = ?; INSERT INTO trip_edit_history (trip_id, c_number, changes_note, changed_by_id, changed_by_name) VALUES (?, ?, ?, ?, ?)',
+      [to.c_number, to.id, to.c_number, 'Authorization taken off (was by ' + (vanS(ar[0].authorized_by_name) || '—') + '): ' + svc + ', not yet authorized, joined this trip. Authorize the trip again', '', by || 'System'], function (e2) { cb(e2 || null); });
+  });
+}
+var vanIsAuthorized = function (q, cNumber, cb) {
+  if (!tripAuthTable.present) return cb(null, false);
+  q.query('SELECT COUNT(*) AS n FROM trip_authorizations WHERE c_number = ?', [cNumber], function (e, r) { cb(e || null, !e && r && Number(r[0].n) > 0); });
+};
 // Folds trip `from` into trip `to` (same driver, van and date): its services
 // join `to`, amounts add up, remarks join, and `from` is soft-deleted.
 function foldVanTrip(q, from, to, by, cb) {
@@ -17212,7 +17230,13 @@ function foldVanTrip(q, from, to, by, cb) {
       from.id, from.c_number, 'Joined trip ' + to.c_number + ': same driver, same van (' + vanS(to.bus_no) + ') that day', '', who],
     function (e) {
       if (e) return cb(e);
-      recomputeVanServices(q, to.id, cb);
+      recomputeVanServices(q, to.id, function (e2) {
+        if (e2) return cb(e2);
+        vanIsAuthorized(q, from.c_number, function (e3, fromAuth) {
+          if (e3) return cb(e3);
+          unauthorizeIfMixed(q, to, fromAuth, 'trip ' + from.c_number + ' (' + vanS(from.service_no) + ')', who, cb);
+        });
+      });
     });
 }
 var VAN_EDIT_FIELDS = ['bus_no', 'driver1_name', 'driver1_id', 'opt_driver1_id', 'opt_driver1_name', 'opt_driver1_mobile',
@@ -17293,7 +17317,7 @@ exports.vanEditRegroup = function (data, before, cb) {
               });
             });
           };
-          findVanTripFor(conn, row, parent.id, Number(parent.authorized) > 0, function (e6, target) {
+          findVanTripFor(conn, row, parent.id, function (e6, target) {
             if (e6) return done(e6);
             if (target) {
               return conn.query('INSERT INTO trip_merged_services (trip_id, trip_date, service_no_id, service_no) VALUES (?, ?, ?, ?); UPDATE trip_created SET booking_amount = ? WHERE id = ?; INSERT INTO trip_edit_history (trip_id, c_number, changes_note, changed_by_id, changed_by_name) VALUES (?, ?, ?, ?, ?)',
@@ -17302,7 +17326,10 @@ exports.vanEditRegroup = function (data, before, cb) {
                   if (e7) return done(e7);
                   recomputeVanServices(conn, target.id, function (e8) {
                     if (e8) return done(e8);
+                    unauthorizeIfMixed(conn, target, Number(parent.authorized) > 0, 'service ' + svc, who, function (e8b) {
+                    if (e8b) return done(e8b);
                     finishParent(target.c_number, svc + ' moved to trip ' + target.c_number + ' (same driver on ' + vanS(target.bus_no) + ')');
+                    });
                   });
                 });
             }
@@ -17343,7 +17370,7 @@ exports.foldEditedVanTrip = function (id, by, cb) {
   sqldb.query('SELECT t.*, ' + vanAuthSel() + " FROM trip_created t WHERE t.id = ? AND t.d_in = 0 AND t.vehicle_type = 'van'", [Number(id)], function (e, rows) {
     var t = !e && rows && rows[0];
     if (!t || !vanUnlocked(t)) return cb(e || null, null);
-    findVanTripFor(sqldb, t, t.id, Number(t.authorized) > 0, function (e2, target) {
+    findVanTripFor(sqldb, t, t.id, function (e2, target) {
       if (e2 || !target) return cb(e2 || null, null);
       withConn(function (conn, done) { foldVanTrip(conn, t, target, by, done); }, function (e3) {
         if (e3) return cb(e3);
@@ -17355,9 +17382,10 @@ exports.foldEditedVanTrip = function (id, by, cb) {
 
 // Once (2026-12-15): van trips split apart or saved separately while merging
 // was off are folded back - same driver, same van, same date, open (no filed
-// expense, voucher or approval) and the same authorization state. The earliest
+// expense, voucher or approval). v2 (2026-12-16) also folds an authorized trip
+// with one that is not, which then needs authorizing again. The earliest
 // trip keeps its number; the others are soft-deleted with a note on both.
-var REMERGE_FLAG = 'van_remerge_v1';
+var REMERGE_FLAG = 'van_remerge_v2';
 exports.remergeVanTrips = function (callback) {
   callback = callback || function () {};
   sqldb.query('SELECT setting_value FROM app_settings WHERE setting_key = ?', [REMERGE_FLAG], function (fErr, fRows) {
@@ -17370,7 +17398,7 @@ exports.remergeVanTrips = function (callback) {
         if (!vanUnlocked(t)) return;
         var k = exports.vanTripKey(Object.assign({}, t, { vehicle_type: 'van' }));
         if (!k) return;
-        var g = vanS(t.trip_date).slice(0, 10) + '|' + k + '|a' + (Number(t.authorized) > 0 ? 1 : 0);
+        var g = vanS(t.trip_date).slice(0, 10) + '|' + k;
         if (!groups[g]) { groups[g] = []; order.push(g); }
         groups[g].push(t);
       });
