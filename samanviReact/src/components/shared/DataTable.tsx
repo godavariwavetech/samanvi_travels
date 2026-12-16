@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { Search, Printer, Eye, Edit2, FileText, Trash2, AlertCircle, History, CheckCircle, ShieldCheck, RefreshCw } from 'lucide-react'
-import { useQueryClient } from '@tanstack/react-query'
+import { QueryClientContext } from '@tanstack/react-query'
 import { GlassCard } from './GlassCard'
 import { Button } from './Button'
 import { Input } from './Input'
@@ -192,12 +192,13 @@ export function DataTable<T extends Record<string, unknown>>({
   onRefresh,
   refreshable = true,
 }: DataTableProps<T>) {
-  const queryClient = useQueryClient()
+  // Read softly: a table rendered without a query client (a test) has no Refresh.
+  const queryClient = useContext(QueryClientContext)
   const [refreshing, setRefreshing] = useState(false)
   const refresh = async () => {
     if (refreshing) return
     setRefreshing(true)
-    try { await (onRefresh ? onRefresh() : queryClient.refetchQueries({ type: 'active' })) } catch { /* the page's own query shows its error */ }
+    try { await (onRefresh ? onRefresh() : queryClient?.refetchQueries({ type: 'active' })) } catch { /* the page's own query shows its error */ }
     finally { setRefreshing(false) }
   }
   const permissions = usePermissions()
@@ -438,7 +439,7 @@ export function DataTable<T extends Record<string, unknown>>({
             </button>
           )}
 
-          {refreshable && (
+          {refreshable && (onRefresh || queryClient) && (
             <button type="button" onClick={refresh} disabled={refreshing} title="Refresh this table (keeps your dates, filters and selections)"
               className="inline-flex items-center gap-1.5 h-9 sm:h-10 px-3 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-blue-600 transition-colors flex-shrink-0 disabled:opacity-60">
               <RefreshCw className={cn('w-4 h-4', refreshing && 'animate-spin')} />
