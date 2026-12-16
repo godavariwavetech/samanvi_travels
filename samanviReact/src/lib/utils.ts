@@ -128,6 +128,14 @@ export const statusLabel = (adminStatus: unknown): 'Pending' | 'Approved' | 'Rej
 export const withStatusLabel = <T extends Record<string, unknown>>(rows: T[]): (T & { status_label: string })[] =>
   rows.map((r) => ({ ...r, status_label: statusLabel(r.admin_status) }))
 
+// Latest date on top: by the first of `keys` a row has (YYYY-MM-DD...), then
+// the newest id. Rows with no date keep their place after the dated ones.
+export const latestFirst = <T extends Record<string, unknown>>(rows: T[], keys: string[] = ['date', 'value_date', 'trip_date']): T[] => {
+  const day = (r: T) => { for (const k of keys) { const v = String(r[k] ?? '').slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v } return '' }
+  return rows.map((r, i) => ({ r, i, d: day(r) })).sort((a, b) =>
+    (b.d.localeCompare(a.d)) || ((Number(b.r.id) || 0) - (Number(a.r.id) || 0)) || (a.i - b.i)).map((x) => x.r)
+}
+
 // An Indian mobile number: ten digits, and the first is 6, 7, 8 or 9 - no
 // landline, no country code, no short number. Screens keep the input to digits
 // as it is typed, so this only has to judge the finished value.

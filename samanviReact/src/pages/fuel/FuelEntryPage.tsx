@@ -11,7 +11,7 @@ import { fuelTotalItems, FuelTotalsCards } from './fuelTotals'
 import { fuelService } from '@/services/fuel.service'
 import { mastersService } from '@/services/masters.service'
 import { accountingService } from '@/services/accounting.service'
-import { formatDate, withStatusLabel, formatAmount, formatDateTime, todayISO } from '@/lib/utils'
+import { formatDate, withStatusLabel, latestFirst, formatAmount, formatDateTime, todayISO } from '@/lib/utils'
 import ReferenceAuditModal from '@/components/shared/ReferenceAuditModal'
 
 // Required-field marker, the same red asterisk every other form uses.
@@ -459,12 +459,13 @@ export default function FuelEntryPage({ editRef, onEditClose }: { editRef?: stri
 
   const counts = { pending: 0, approved: 0, rejected: 0 } as Record<ApprovalTab, number>
   for (const r of entryList) counts[approvalTabOf(r.admin_status)]++
-  const shownEntries = entryList.filter((r) => {
+  // Latest date on top on every tab.
+  const shownEntries = latestFirst(entryList.filter((r) => {
     if (approvalTabOf(r.admin_status) !== tab) return false
     const d = String(r.date ?? '').slice(0, 10)
     const vd = String(r.value_date || r.date || '').slice(0, 10)
     return inRange(d, dateFilter.from, dateFilter.to) && inRange(vd, valueDateFilter.from, valueDateFilter.to)
-  })
+  }) as Array<Record<string, unknown>>) as typeof entryList
   const filtersActive = !!(dateFilter.from || dateFilter.to || valueDateFilter.from || valueDateFilter.to)
 
   // Totals over the rows on screen (shared with Fuel Approved Reports).

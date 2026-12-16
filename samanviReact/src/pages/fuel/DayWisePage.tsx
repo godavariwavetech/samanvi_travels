@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { GlassCard, Button, Input, Label, DateRangePicker, DataTable, Badge, PageHeader, LedgerNameWithGroup } from '@/components/shared'
 import type { Column } from '@/components/shared'
 import { fuelService } from '@/services/fuel.service'
-import { formatDate, withStatusLabel, formatAmount, todayISO } from '@/lib/utils'
+import { formatDate, withStatusLabel, latestFirst, formatAmount, todayISO } from '@/lib/utils'
 
 const today = todayISO()
 
@@ -100,7 +100,7 @@ export default function DayWisePage() {
       <DataTable
         title="Day Wise Entries"
         columns={cols} columnFilters={columnFilters} onColumnFilterChange={(k, v) => setColumnFilters((prev) => ({ ...prev, [k]: v }))}
-        data={applied ? withStatusLabel(rows) : []}
+        data={applied ? withStatusLabel(latestFirst(rows)) : []}
         loading={isLoading}
         onAction={() => {}}
         actions={[]}

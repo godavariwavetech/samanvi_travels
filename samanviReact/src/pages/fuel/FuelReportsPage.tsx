@@ -6,7 +6,7 @@ import { GlassCard, Button, Input, Select, Label, DataTable, TotalsFooter, Badge
 import type { Column } from '@/components/shared'
 import { fuelTotalItems, FuelTotalsCards } from './fuelTotals'
 import { fuelService } from '@/services/fuel.service'
-import { formatDate, formatDateTime, withStatusLabel, formatAmount, todayISO, toLocalISODate } from '@/lib/utils'
+import { formatDate, formatDateTime, withStatusLabel, latestFirst, formatAmount, todayISO, toLocalISODate } from '@/lib/utils'
 
 const today = todayISO()
 const weekAgo = toLocalISODate(new Date(Date.now() - 7 * 86400000))
@@ -67,7 +67,7 @@ export default function FuelReportsPage() {
 
   // Date and Value Date as plain dates (value date falls back to date for
   // entries that predate the field) so the header filters list them cleanly.
-  const tableRows = useMemo<Record<string, unknown>[]>(() => rows.map((r) => ({ ...r, date: String(r.date ?? '').slice(0, 10), value_date: String(r.value_date || r.date || '').slice(0, 10) })), [rows])
+  const tableRows = useMemo<Record<string, unknown>[]>(() => latestFirst(rows).map((r) => ({ ...r, date: String(r.date ?? '').slice(0, 10), value_date: String(r.value_date || r.date || '').slice(0, 10) })), [rows])
   const totalRows = visibleIds ? tableRows.filter((r) => visibleIds.has(String(r.id))) : tableRows
   const totalItems = fuelTotalItems(totalRows)
 

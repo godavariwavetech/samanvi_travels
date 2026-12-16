@@ -6,7 +6,7 @@ import { GlassCard, Button, Input, Select, Label, DataTable, Badge, PageHeader, 
 import type { Column, TotalsFooterItem } from '@/components/shared'
 import { fuelService } from '@/services/fuel.service'
 import { mastersService } from '@/services/masters.service'
-import { formatDate, withStatusLabel, formatAmount, todayISO, toLocalISODate } from '@/lib/utils'
+import { formatDate, withStatusLabel, latestFirst, formatAmount, todayISO, toLocalISODate } from '@/lib/utils'
 
 const today = todayISO()
 const weekAgo = toLocalISODate(new Date(Date.now() - 7 * 86400000))
@@ -104,7 +104,7 @@ export default function BusWisePage() {
       <DataTable
         title="Bus Wise Entries"
         columns={cols} columnFilters={columnFilters} onColumnFilterChange={(k, v) => setColumnFilters((prev) => ({ ...prev, [k]: v }))}
-        data={applied ? withStatusLabel(rows) : []}
+        data={applied ? withStatusLabel(latestFirst(rows)) : []}
         loading={isLoading}
         onAction={() => {}}
         actions={[]}
