@@ -53,6 +53,7 @@ const ROUTE_LABELS: Record<string, string> = {
   '/accounting/ledger-wise': 'Ledger Wise',
   '/accounting/group-wise': 'Group Wise',
   '/payroll/monthly': 'Monthly Salaries',
+  '/payroll/report': 'Salary Report',
   '/payroll/payment': 'Salary Payment',
   '/payroll/statement': 'Salary Statement',
   '/garage/repair-entry': 'Repair Entry',

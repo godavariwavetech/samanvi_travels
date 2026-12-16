@@ -81,6 +81,7 @@ export const PATH_ACCESS: Record<string, AccessRule> = {
 
   '/payroll/generation': { subs: [52] },
   '/payroll/monthly': { subs: [52] },
+  '/payroll/report': { subs: [52] },
   // Same right as Salary Generation: attendance is what staff salaries are paid on.
   '/payroll/attendance': { subs: [52] },
   '/payroll/payment': { subs: [42] },

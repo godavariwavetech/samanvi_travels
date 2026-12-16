@@ -78,6 +78,7 @@ import SalaryStatementPage from '@/pages/payroll/SalaryStatementPage'
 import SalaryGenerationPage from '@/pages/payroll/SalaryGenerationPage'
 import MonthlySalaryPage from '@/pages/payroll/MonthlySalaryPage'
 import StaffAttendancePage from '@/pages/payroll/StaffAttendancePage'
+import SalaryReportPage from '@/pages/payroll/SalaryReportPage'
 
 // Garage
 import RepairEntryPage from '@/pages/garage/RepairEntryPage'
@@ -204,6 +205,7 @@ export const router = createBrowserRouter([
       { path: 'payroll/generation', element: <SalaryGenerationPage /> },
       { path: 'payroll/monthly', element: <MonthlySalaryPage /> },
       { path: 'payroll/attendance', element: <StaffAttendancePage /> },
+      { path: 'payroll/report', element: <SalaryReportPage /> },
 
       // Garage
       { path: 'garage/repair-entry', element: <RepairEntryPage /> },
