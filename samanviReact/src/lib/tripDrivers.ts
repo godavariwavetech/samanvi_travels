@@ -34,8 +34,8 @@ export function tripLineCodeList(t: any): string[] {
     used.add(code)
     const withStart = lineCodeWithStart(code, start)
     const pickDrop = pickDropLabel(tripType)
-    const base = service.trim() && withStart ? `${service.trim()} · ${withStart}` : withStart
-    const label = base && pickDrop ? `${base} · ${pickDrop}` : base
+    // A service with no line code or start still shows by its number.
+    const label = [service.trim(), withStart, pickDrop].filter(Boolean).join(' · ')
     if (label && !out.includes(label)) out.push(label)
   })
   codes.forEach((c) => { if (!used.has(c)) out.push(c) })
