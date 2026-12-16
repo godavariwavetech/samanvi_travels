@@ -9,7 +9,7 @@ import { GlassCard, Button, Input, Label, DataTable, Badge, PageHeader, Searchab
 import ChangeNote from '@/components/shared/ChangeNote'
 import type { Column } from '@/components/shared'
 import { tripsService } from '@/services/trips.service'
-import { tripLineCodes, tripLineCodeList } from '@/lib/tripDrivers'
+import { tripLineCodes, tripLineCodeList, vanTripCount } from '@/lib/tripDrivers'
 import { LineCodeChips } from '@/components/shared/LineCodeChips'
 import { isVanVehicleType, formatDate, ledgerOption, todayISO, formatAmount } from '@/lib/utils'
 import { accountingService } from '@/services/accounting.service'
@@ -1896,6 +1896,8 @@ export default function TripExpensesPage() {
     },
     { label: 'Service For', key: 'trip_for', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
     { label: 'Line Code', key: '_line', filterable: true, render: (_v, r: any) => <LineCodeChips codes={tripLineCodeList(r)} /> },
+    // One per service the trip covers (the same count as Trip Creation).
+    { label: 'No. of Trips', key: '_trips', align: 'center', filterable: true, render: (v) => <span className="font-bold text-blue-700">{String(v ?? 0)}</span> },
     {
       label: 'Driver', key: 'driver1_name', filterable: true,
       render: (v, r: any) => (
@@ -1972,7 +1974,7 @@ export default function TripExpensesPage() {
       <DataTable
         title={`${filedTab === 'All' ? 'Trip Expenses' : filedTab === 'Filed' ? 'Expenses Filed' : 'Awaiting an Expense'} (${filteredTrips.length})`}
         columns={vehicleTab === 'Van' ? vanColumns : columns}
-        data={vehicleTab === 'Van' ? filteredTrips.map((t: any) => ({ ...t, _line: tripLineCodes(t) })) : filteredTrips}
+        data={vehicleTab === 'Van' ? filteredTrips.map((t: any) => ({ ...t, _line: tripLineCodes(t), _trips: vanTripCount(t) })) : filteredTrips}
         loading={isLoading}
         onAction={handleAction}
         actions={['view', 'edit', 'authorize', 'approve', 'delete']}
