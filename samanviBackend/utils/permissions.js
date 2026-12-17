@@ -74,7 +74,7 @@ function requirePermission(rule, action, database) {
           });
         }
         if (rule.approvedEditor) {
-          return require('./approvedVouchers').isApprovedEditor(userId, (ok) => ok ? next() : res.status(403).json({ status: 403, msg: 'Permission denied' }));
+          return require('./approvedVouchers').isApprovedEditor(userId, (ok) => ok ? next() : res.status(403).json({ status: 403, msg: 'Permission denied' }), pool);
         }
         return res.status(403).json({ status: 403, msg: 'Permission denied' });
       }
