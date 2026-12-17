@@ -1478,10 +1478,8 @@ export default function TripExpensesPage() {
     trip_date: form.trip_date, trip_for: form.trip_for, trip_for_id: form.trip_for_id,
     paid_to_type: form.paid_to_type, paid_to_name: form.paid_to_name, paid_to_id: form.paid_to_id,
     remarks: form.remarks,
-    // A van trip's Amount is the hire charge or the opting driver's pay, which
-    // is exactly what this voucher posts, so the trip follows the posted total -
-    // otherwise records kept showing 1200 for a hire re-filed at 1500.
-    ...(isVanTrip && !noVoucher ? { booking_amount: String(debitTotal) } : {}),
+    // The trip's Amount stays what Trip Creation entered: filing the expense
+    // never rewrites it (the server ignores it from here too).
     // Tells the server this save comes with its own voucher, so the Trip
     // Creation lock on a filed van trip (van, driver, amount) does not apply.
     source: 'expense',

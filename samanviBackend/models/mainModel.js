@@ -470,6 +470,17 @@ function approveSel(alias) { return approveCol.present ? alias + '.can_approve' 
       KEY idx_tms_trip (trip_id),
       KEY idx_tms_date (trip_date)
     )`, function (err) { if (err) console.log('[DB] trip_merged_services migration:', err.message); });
+  // Each van service's own Amount as entered on Trip Creation. A merged van
+  // trip's booking_amount is the total of these; the creation grid shows each
+  // service its own, so one service's amount never shows on the others.
+  sqldb.query(`CREATE TABLE IF NOT EXISTS trip_service_amounts (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      trip_id INT NOT NULL,
+      service_no_id VARCHAR(50) NOT NULL,
+      amount DECIMAL(12,2) NULL,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_tsa_trip_service (trip_id, service_no_id)
+    )`, function (err) { if (err) console.log('[DB] trip_service_amounts migration:', err.message); });
   sqldb.query(`SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trip_created' AND COLUMN_NAME = 'voucher_number'`, function (err, rows) {
     if (!err && rows && rows.length === 0) {
       sqldb.query(`ALTER TABLE trip_created ADD COLUMN voucher_number VARCHAR(30) DEFAULT NULL, ADD COLUMN hirer_ledger_id INT DEFAULT NULL`, function (err) {
@@ -3236,6 +3247,7 @@ exports.getexpensesMdl = function (data, callback) {
   ${VAN_STOPS_SQL}
   -- The other services merged into this van trip: No. of Trips counts them.
   (SELECT GROUP_CONCAT(ms.service_no_id ORDER BY ms.id) FROM trip_merged_services ms WHERE ms.trip_id = t.id) AS merged_service_ids,
+  (SELECT GROUP_CONCAT(CONCAT(sa.service_no_id, ':', COALESCE(sa.amount, '')) SEPARATOR '|') FROM trip_service_amounts sa WHERE sa.trip_id = t.id) AS service_amounts,
   -- The route's rates, so an unfiled trip can show what it is expected to pay.
   dn.driverOneBeta AS rt_driver1_beta, dn.driverTwoBeta AS rt_driver2_beta, dn.helperBeta AS rt_helper_beta, dn.conductorBeta AS rt_conductor_beta, dn.parkingAmount AS rt_parking,
   -- Approval of the trip's voucher (Voucher Approvals), which locks the expense
@@ -3742,6 +3754,7 @@ exports.getexpensesfiltere = function (data, callback) {
   ${VAN_STOPS_SQL}
   -- The other services merged into this van trip: No. of Trips counts them.
   (SELECT GROUP_CONCAT(ms.service_no_id ORDER BY ms.id) FROM trip_merged_services ms WHERE ms.trip_id = t.id) AS merged_service_ids,
+  (SELECT GROUP_CONCAT(CONCAT(sa.service_no_id, ':', COALESCE(sa.amount, '')) SEPARATOR '|') FROM trip_service_amounts sa WHERE sa.trip_id = t.id) AS service_amounts,
   -- The route's rates, so an unfiled trip can show what it is expected to pay.
   dn.driverOneBeta AS rt_driver1_beta, dn.driverTwoBeta AS rt_driver2_beta, dn.helperBeta AS rt_helper_beta, dn.conductorBeta AS rt_conductor_beta, dn.parkingAmount AS rt_parking,
   -- Approval of the trip's voucher (Voucher Approvals), which locks the expense
@@ -5540,7 +5553,7 @@ exports.tripcreated = function (c_id, c_number, data, callback) {
     if (data[k] !== undefined && String(data[k]) !== 'undefined') trackedFields[k] = data[k];
   });
 
-  sqldb.query(`SELECT bus_no, driver1_name, driver1_id, driver2_name, helper_name, conductor_name, trip_run_status, hirer_name, phone_number, booking_amount, opt_driver1_name, opt_driver1_mobile, trip_date, vehicle_type, status, voucher_number, c_number FROM trip_created WHERE id = ?`, [data.id], function (selErr, rows) {
+  sqldb.query(`SELECT bus_no, driver1_name, driver1_id, driver2_name, helper_name, conductor_name, trip_run_status, hirer_name, phone_number, booking_amount, opt_driver1_name, opt_driver1_mobile, trip_date, vehicle_type, status, voucher_number, c_number, service_no_id FROM trip_created WHERE id = ?`, [data.id], function (selErr, rows) {
     // A column this server's trip_created does not have (an older table than the
     // van work added to) used to be swallowed here into `before = {}`. That did
     // two bad things at once: the filed-van lock below read an empty `before`,
@@ -5549,6 +5562,40 @@ exports.tripcreated = function (c_id, c_number, data, callback) {
     // visible only in this process's log. Report it instead.
     if (selErr) { callback(selErr, null); return; }
     var before = (rows && rows[0]) ? rows[0] : {};
+    // The Amount is what Trip Creation entered. Filing or approving the
+    // expense (Trip Expenses' save, source 'expense') never rewrites it: the
+    // ledgers posted carry their own amounts.
+    if (data.source === 'expense') delete data.booking_amount;
+
+    // A merged van trip's Amount is the total of its services' own amounts
+    // (trip_service_amounts). An edit opened from one service's row
+    // (amount_scope 'service') types that service's amount: it alone changes
+    // and the trip total follows. A trip of one service keeps its own amount
+    // in step with the Amount.
+    var scopeAmount = function (next) {
+      var given = data.booking_amount !== undefined && String(data.booking_amount) !== 'undefined';
+      if (String(before.vehicle_type || '') !== 'van' || !given) return next();
+      var tid = Number(data.id);
+      sqldb.query('SELECT COUNT(*) AS n FROM trip_merged_services WHERE trip_id = ?; SELECT service_no_id, amount FROM trip_service_amounts WHERE trip_id = ?', [tid, tid], function (aErr, rs) {
+        if (aErr) return callback(aErr, null);
+        var typed = svcAmt(data.booking_amount);
+        if (!(Number(rs[0][0] && rs[0][0].n) > 0)) {
+          var own = String(data.service_no_id || before.service_no_id || '').trim();
+          if (own) data._svcSet = { sid: own, amount: typed };
+          return next();
+        }
+        var sid = String(data.edit_service_no_id || '').trim();
+        if (data.amount_scope !== 'service' || !sid) return next();
+        var old = null;
+        (rs[1] || []).forEach(function (a) { if (String(a.service_no_id).trim() === sid && a.amount != null) old = parseFloat(a.amount) || 0; });
+        if (old === null) return next();
+        data._svc = { sid: sid, amount: typed };
+        data._svcSet = { sid: sid, amount: typed };
+        var total = Math.max(0, (parseFloat(before.booking_amount) || 0) - old + (typed || 0));
+        data.booking_amount = total ? String(total) : '';
+        next();
+      });
+    };
 
     // A bus runs one trip a day (a van may run several), so a bus moved onto
     // this trip must not already be on another live bus trip the same date.
@@ -5608,7 +5655,7 @@ exports.tripcreated = function (c_id, c_number, data, callback) {
       });
       });
     };
-    guardBus(function () { guardVan(function () {
+    scopeAmount(function () { guardBus(function () { guardVan(function () {
     // A van edit opened from a Van grid row that changes the van, driver or
     // status moves only that row's service off a trip covering several.
     exports.vanEditRegroup(data, before, function (rgErr, regrouped) {
@@ -5674,7 +5721,13 @@ exports.tripcreated = function (c_id, c_number, data, callback) {
 
     dbutil.execQuery(sqldb, QRY_TO_EXEC, cntxtDtls, function (err, results) {
       if (err) { callback(err, results); return; }
-
+      if (!data._svcSet) return afterUpdate(results);
+      sqldb.query(SET_SERVICE_AMOUNT_SQL, [Number(data.id), data._svcSet.sid, data._svcSet.amount], function (saErr) {
+        if (saErr) console.log('[tripcreated edit] service amount:', saErr.message);
+        afterUpdate(results);
+      });
+    });
+    function afterUpdate(results) {
       var changes = [];
       Object.keys(trackedFields).forEach(function (k) {
         var oldV = before[k] == null ? '' : String(before[k]);
@@ -5689,9 +5742,9 @@ exports.tripcreated = function (c_id, c_number, data, callback) {
         if (histErr) console.log('[tripcreated edit] history log error:', histErr.message);
         reply(results);
       });
+    }
     });
-    });
-    }); });
+    }); }); });
   });
 };
 
@@ -5724,6 +5777,15 @@ exports.vanTripKey = function (r) {
 // code, adds up the amounts and joins the remarks. A saved trip that is
 // already filed/approved cannot be merged into and those rows come back as
 // problems instead.
+// ── Per-service van amounts (trip_service_amounts) ──
+// SQL that records a trip's own service amount from booking_amount when it has
+// no merged services yet (its booking_amount is then that one service's).
+var SEED_OWN_AMOUNT_SQL = 'INSERT IGNORE INTO trip_service_amounts (trip_id, service_no_id, amount) SELECT t.id, t.service_no_id, t.booking_amount FROM trip_created t WHERE t.id = ? AND COALESCE(t.service_no_id, \'\') <> \'\' AND NOT EXISTS (SELECT 1 FROM trip_merged_services m WHERE m.trip_id = t.id);';
+var SET_SERVICE_AMOUNT_SQL = 'INSERT INTO trip_service_amounts (trip_id, service_no_id, amount) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE amount = VALUES(amount);';
+var svcAmt = function (v) { var n = parseFloat(v); return isFinite(n) && n > 0 ? n : null; };
+exports.SEED_OWN_AMOUNT_SQL = SEED_OWN_AMOUNT_SQL;
+exports.SET_SERVICE_AMOUNT_SQL = SET_SERVICE_AMOUNT_SQL;
+
 exports.mergeVanTripsByDriver = function (trip_date, rows, callback) {
   var s = function (v) { return String(v == null ? '' : v).trim(); };
   var joinUniq = function (a, b, sep) {
@@ -5778,11 +5840,12 @@ exports.mergeVanTripsByDriver = function (trip_date, rows, callback) {
           t.amount += parseFloat(r.booking_amount) || 0;
           t.remarks = joinUniq(t.remarks, r.remarks, ' | ');
         });
-        updates.push({ target: target, t: t, services: ok.map(function (r) { return { service_no_id: r.service_no_id, service_no: r.service_no }; }) });
+        updates.push({ target: target, t: t, services: ok.map(function (r) { return { service_no_id: r.service_no_id, service_no: r.service_no, booking_amount: r.booking_amount }; }) });
         result.merged += ok.length;
         result.mergedInto.push(target.c_number);
       } else {
         base._merged = base._merged || [];
+        if (base._own_amount === undefined) base._own_amount = base.booking_amount;
         ok.forEach(function (r) {
           drop(r);
           base.service_no = joinUniq(base.service_no, r.service_no, ', ');
@@ -5790,7 +5853,7 @@ exports.mergeVanTripsByDriver = function (trip_date, rows, callback) {
           var sum = (parseFloat(base.booking_amount) || 0) + (parseFloat(r.booking_amount) || 0);
           base.booking_amount = sum ? String(sum) : base.booking_amount;
           base.remarks = joinUniq(base.remarks, r.remarks, ' | ');
-          base._merged.push({ service_no_id: r.service_no_id, service_no: r.service_no });
+          base._merged.push({ service_no_id: r.service_no_id, service_no: r.service_no, booking_amount: r.booking_amount });
         });
         result.merged += ok.length;
       }
@@ -5798,11 +5861,13 @@ exports.mergeVanTripsByDriver = function (trip_date, rows, callback) {
     if (!updates.length) return callback(null, result);
     var n = 0, failed = null;
     updates.forEach(function (u) {
-      var q = 'UPDATE trip_created SET service_no = ?, line_code = ?, booking_amount = ?, remarks = ? WHERE id = ?;';
-      var p = [u.t.service_no, u.t.line_code || null, u.t.amount || null, u.t.remarks || null, u.target.id];
+      var q = SEED_OWN_AMOUNT_SQL + ' UPDATE trip_created SET service_no = ?, line_code = ?, booking_amount = ?, remarks = ? WHERE id = ?;';
+      var p = [u.target.id, u.t.service_no, u.t.line_code || null, u.t.amount || null, u.t.remarks || null, u.target.id];
       u.services.forEach(function (m) {
         q += ' INSERT INTO trip_merged_services (trip_id, trip_date, service_no_id, service_no) VALUES (?, ?, ?, ?);';
         p.push(u.target.id, trip_date, String(m.service_no_id), m.service_no || null);
+        q += ' ' + SET_SERVICE_AMOUNT_SQL;
+        p.push(u.target.id, String(m.service_no_id), svcAmt(m.booking_amount));
       });
       sqldb.query(q, p, function (e) {
         if (e && !failed) failed = e;
@@ -6067,6 +6132,24 @@ exports.bulkCreateTripsNow = function (trip_date, rows, userId, usrNm, callback)
         // Record the extra services a merged new trip covers, against its id.
         var extra = [];
         toInsert.forEach(function (r, idx) { (r._merged || []).forEach(function (m) { extra.push([tripNumbers[idx], m.service_no_id, m.service_no]); }); });
+        // Each van service's own amount, against the new trip.
+        var amounts = [];
+        toInsert.forEach(function (r, idx) {
+          if (String(r.vehicle_type || '') !== 'van' || !String(r.service_no_id || '').trim()) return;
+          amounts.push([tripNumbers[idx], r.service_no_id, svcAmt(r._own_amount !== undefined ? r._own_amount : r.booking_amount)]);
+          (r._merged || []).forEach(function (m) { amounts.push([tripNumbers[idx], m.service_no_id, svcAmt(m.booking_amount)]); });
+        });
+        var afterExtra = done;
+        done = function () {
+          if (!amounts.length) return afterExtra();
+          var n2 = 0;
+          amounts.forEach(function (a) {
+            sqldb.query('INSERT INTO trip_service_amounts (trip_id, service_no_id, amount) SELECT id, ?, ? FROM trip_created WHERE c_number = ? AND d_in = 0 ORDER BY id DESC LIMIT 1 ON DUPLICATE KEY UPDATE amount = VALUES(amount)', [String(a[1]), a[2], a[0]], function (e) {
+              if (e) console.log('[bulkCreateTrips] service amounts:', e.message);
+              if (++n2 === amounts.length) afterExtra();
+            });
+          });
+        };
         if (!extra.length) return done();
         var n = 0, failed = null;
         extra.forEach(function (x) {
@@ -6202,6 +6285,7 @@ exports.gettripceated1Mdl = function (callback) {
   var QRY_TO_EXEC = `SELECT
   t.*,
   (SELECT GROUP_CONCAT(ms.service_no_id ORDER BY ms.id) FROM trip_merged_services ms WHERE ms.trip_id = t.id) AS merged_service_ids,
+  (SELECT GROUP_CONCAT(CONCAT(sa.service_no_id, ':', COALESCE(sa.amount, '')) SEPARATOR '|') FROM trip_service_amounts sa WHERE sa.trip_id = t.id) AS service_amounts,
   COALESCE(NULLIF(d1.nickname, ''), d1.driver_name, t.driver1_name) AS driver1_name,
   COALESCE(NULLIF(d2.nickname, ''), d2.driver_name, t.driver2_name) AS driver2_name,
   COALESCE(h.helper_name, t.helper_name) AS helper_name,
@@ -13678,6 +13762,7 @@ exports.getpdfpatchdata1Mdl = function (data, callback) {
   var QRY_TO_EXEC = `SELECT
   t.*,
   (SELECT GROUP_CONCAT(ms.service_no_id ORDER BY ms.id) FROM trip_merged_services ms WHERE ms.trip_id = t.id) AS merged_service_ids,
+  (SELECT GROUP_CONCAT(CONCAT(sa.service_no_id, ':', COALESCE(sa.amount, '')) SEPARATOR '|') FROM trip_service_amounts sa WHERE sa.trip_id = t.id) AS service_amounts,
   COALESCE(NULLIF(d1.nickname, ''), d1.driver_name, t.driver1_name) AS driver1_name,
   COALESCE(NULLIF(d2.nickname, ''), d2.driver_name, t.driver2_name) AS driver2_name,
   COALESCE(h.helper_name, t.helper_name) AS helper_name,
@@ -17252,12 +17337,14 @@ function foldVanTrip(q, from, to, by, cb) {
   var date = vanS(to.trip_date).slice(0, 10);
   var amount = (parseFloat(to.booking_amount) || 0) + (parseFloat(from.booking_amount) || 0);
   var who = by || 'System';
-  q.query('UPDATE trip_merged_services SET trip_id = ?, trip_date = ? WHERE trip_id = ?;' +
+  q.query(SEED_OWN_AMOUNT_SQL + SEED_OWN_AMOUNT_SQL + ' UPDATE IGNORE trip_service_amounts SET trip_id = ? WHERE trip_id = ?;' +
+    ' UPDATE trip_merged_services SET trip_id = ?, trip_date = ? WHERE trip_id = ?;' +
     ' INSERT INTO trip_merged_services (trip_id, trip_date, service_no_id, service_no) VALUES (?, ?, ?, ?);' +
     ' UPDATE trip_created SET booking_amount = ?, remarks = ? WHERE id = ?;' +
     ' UPDATE trip_created SET d_in = 1 WHERE id = ?;' +
     ' INSERT INTO trip_edit_history (trip_id, c_number, changes_note, changed_by_id, changed_by_name) VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, ?)',
-    [to.id, date, from.id,
+    [to.id, from.id, to.id, from.id,
+      to.id, date, from.id,
       to.id, date, vanS(from.service_no_id), vanS(from.service_no).split(',')[0].trim() || null,
       amount || null, vanJoinUniq(to.remarks, from.remarks, ' | ') || null, to.id,
       from.id,
@@ -17307,9 +17394,11 @@ exports.vanEditRegroup = function (data, before, cb) {
   if (same) return cb(null, null);
   var notMine = {};
   withConn(function (conn, done) {
-    conn.query('SELECT t.*, ' + vanAuthSel() + ' FROM trip_created t WHERE t.id = ? FOR UPDATE; SELECT id, service_no_id, service_no FROM trip_merged_services WHERE trip_id = ? ORDER BY id', [Number(data.id), Number(data.id)], function (e1, rs) {
+    conn.query('SELECT t.*, ' + vanAuthSel() + ' FROM trip_created t WHERE t.id = ? FOR UPDATE; SELECT id, service_no_id, service_no FROM trip_merged_services WHERE trip_id = ? ORDER BY id; SELECT service_no_id, amount FROM trip_service_amounts WHERE trip_id = ?', [Number(data.id), Number(data.id), Number(data.id)], function (e1, rs) {
       if (e1) return done(e1);
       var parent = rs[0] && rs[0][0], merged = rs[1] || [];
+      var known = null;
+      (rs[2] || []).forEach(function (a) { if (vanS(a.service_no_id) === sid && a.amount != null) known = parseFloat(a.amount) || 0; });
       var mine = merged.filter(function (m) { return vanS(m.service_no_id) === sid; })[0];
       if (!parent || !merged.length || (!mine && vanS(parent.service_no_id) !== sid)) return done(null, notMine);
       var q1, p1;
@@ -17321,8 +17410,16 @@ exports.vanEditRegroup = function (data, before, cb) {
       var given = data.booking_amount !== undefined && String(data.booking_amount) !== 'undefined';
       var fAmt = parseFloat(data.booking_amount) || 0;
       var newAmt = 0, keepAmt = pAmt;
-      if (given && fAmt !== pAmt) newAmt = fAmt;
+      if (known !== null) {
+        // The service's own amount is known: it leaves with it (or with what
+        // the edit typed for it), and the trip keeps the rest.
+        newAmt = data._svc ? (parseFloat(data._svc.amount) || 0) : known;
+        keepAmt = Math.max(0, pAmt - known);
+      }
+      else if (given && fAmt !== pAmt) newAmt = fAmt;
       else if (pAmt > 0) { newAmt = Math.round(pAmt / n); keepAmt = pAmt - newAmt; }
+      q1 += ' DELETE FROM trip_service_amounts WHERE trip_id = ? AND service_no_id = ?;';
+      p1.push(parent.id, sid);
       q1 += ' UPDATE trip_created SET booking_amount = ? WHERE id = ?';
       p1.push(keepAmt || null, parent.id);
       conn.query(q1, p1, function (e2) {
@@ -17355,8 +17452,9 @@ exports.vanEditRegroup = function (data, before, cb) {
           findVanTripFor(conn, row, parent.id, function (e6, target) {
             if (e6) return done(e6);
             if (target) {
-              return conn.query('INSERT INTO trip_merged_services (trip_id, trip_date, service_no_id, service_no) VALUES (?, ?, ?, ?); UPDATE trip_created SET booking_amount = ? WHERE id = ?; INSERT INTO trip_edit_history (trip_id, c_number, changes_note, changed_by_id, changed_by_name) VALUES (?, ?, ?, ?, ?)',
-                [target.id, vanS(target.trip_date).slice(0, 10), sid, svc, ((parseFloat(target.booking_amount) || 0) + newAmt) || null, target.id,
+              return conn.query(SEED_OWN_AMOUNT_SQL + ' ' + SET_SERVICE_AMOUNT_SQL + ' INSERT INTO trip_merged_services (trip_id, trip_date, service_no_id, service_no) VALUES (?, ?, ?, ?); UPDATE trip_created SET booking_amount = ? WHERE id = ?; INSERT INTO trip_edit_history (trip_id, c_number, changes_note, changed_by_id, changed_by_name) VALUES (?, ?, ?, ?, ?)',
+                [target.id, target.id, sid, svcAmt(newAmt),
+                  target.id, vanS(target.trip_date).slice(0, 10), sid, svc, ((parseFloat(target.booking_amount) || 0) + newAmt) || null, target.id,
                   target.id, target.c_number, 'Service ' + svc + ' moved here from trip ' + parent.c_number + ': same driver, same van (' + vanS(target.bus_no) + ') that day', whoId, who], function (e7) {
                   if (e7) return done(e7);
                   recomputeVanServices(conn, target.id, function (e8) {
@@ -17376,8 +17474,8 @@ exports.vanEditRegroup = function (data, before, cb) {
                 conn.query('INSERT INTO trip_created SET ?', [row], function (e11, res) {
                   if (e11) return done(e11);
                   var newId = res.insertId;
-                  var q = 'INSERT INTO trip_edit_history (trip_id, c_number, changes_note, changed_by_id, changed_by_name) VALUES (?, ?, ?, ?, ?)';
-                  var p = [newId, row.c_number, 'Service ' + svc + ' moved here from trip ' + parent.c_number + ' (van ' + (vanS(parent.bus_no) || '—') + ' -> ' + (vanS(row.bus_no) || '—') + ')', whoId, who];
+                  var q = SET_SERVICE_AMOUNT_SQL + ' INSERT INTO trip_edit_history (trip_id, c_number, changes_note, changed_by_id, changed_by_name) VALUES (?, ?, ?, ?, ?)';
+                  var p = [newId, sid, svcAmt(newAmt), newId, row.c_number, 'Service ' + svc + ' moved here from trip ' + parent.c_number + ' (van ' + (vanS(parent.bus_no) || '—') + ' -> ' + (vanS(row.bus_no) || '—') + ')', whoId, who];
                   if (Number(parent.authorized) > 0) {
                     q += '; INSERT INTO trip_authorizations (c_number, trip_id, authorized_by_id, authorized_by_name, authorized_at) SELECT ?, ?, authorized_by_id, authorized_by_name, authorized_at FROM trip_authorizations WHERE c_number = ? LIMIT 1';
                     p.push(row.c_number, newId, parent.c_number);

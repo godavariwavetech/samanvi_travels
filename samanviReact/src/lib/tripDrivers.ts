@@ -50,6 +50,19 @@ export function vanTripCount(t: any): number {
   if (String(t?.trip_run_status ?? '') === 'Halt') return 0
   return 1 + String(t?.merged_service_ids ?? '').split(',').filter((x) => x.trim()).length
 }
+// A van service's own Amount as entered on Trip Creation (the server's
+// service_amounts: "serviceId:amount|..."). A trip of one service with no
+// record yet is its Amount; a merged trip's service with no record (saved
+// before amounts were kept per service) is null - only the trip total is known.
+export function serviceAmountOf(t: any, serviceId: string | number): number | null {
+  const sid = String(serviceId ?? '').trim()
+  for (const part of String(t?.service_amounts ?? '').split('|')) {
+    const i = part.lastIndexOf(':')
+    if (i > 0 && part.slice(0, i).trim() === sid) return Number(part.slice(i + 1)) || 0
+  }
+  if (vanTripCount(t) <= 1 && String(t?.service_no_id ?? '').trim() === sid) return Number(t?.booking_amount) || 0
+  return null
+}
 export function tripDrivers(t: any): string[] {
   const out: string[] = []
   ;[pick(t?.driver1_name, t?.opt_driver1_name), pick(t?.driver2_name, t?.opt_driver2_name)]

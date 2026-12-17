@@ -14,7 +14,7 @@ import { accountingService } from '@/services/accounting.service'
 import { balStr, balCls, signedBalance } from '@/lib/ledgerFormat'
 import { useCanReviseApproved } from '@/lib/approvedEditors'
 import { VanTripCounts } from './VanTripCounts'
-import { lineCodeWithStart, pickDropLabel, tripDrivers, tripLineCodes, tripLineCodeList, vanTripCount } from '@/lib/tripDrivers'
+import { lineCodeWithStart, pickDropLabel, tripDrivers, tripLineCodes, tripLineCodeList, vanTripCount, serviceAmountOf } from '@/lib/tripDrivers'
 import { LineCodeChips } from '@/components/shared/LineCodeChips'
 
 const today = todayISO()
@@ -274,6 +274,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
   // are one trip; changing the van or driver from a row moves only that row's
   // service, so the server needs to know which one it is.
   const [editService, setEditService] = useState<{ id: string; name: string } | null>(null)
+  const [editAmountScoped, setEditAmountScoped] = useState(false)
   const [editForm, setEditForm] = useState<Record<string, string>>({})
 
   // Data queries
@@ -750,7 +751,12 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
   }, [editRow])
 
   const openEdit = (row: any, service?: { id: string; name: string }) => {
-    setEditService(service && vanTripCount(row) > 1 ? service : null)
+    const scoped = service && vanTripCount(row) > 1 ? service : null
+    setEditService(scoped)
+    // Opened from one service's row of a merged van trip: the Amount is that
+    // service's own, so the others keep theirs.
+    const ownAmount = scoped ? serviceAmountOf(row, scoped.id) : null
+    setEditAmountScoped(ownAmount !== null)
     setEditRow(row)
     setEditForm({
       trip_run_status: String(row.trip_run_status ?? 'Running'),
@@ -776,7 +782,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
       hirer_name: String(row.hirer_name ?? ''), phone_number: String(row.phone_number ?? ''),
       line_code: String(row.line_code ?? ''),
       up_down: String(row.up_down ?? ''),
-      booking_amount: row.booking_amount ? String(row.booking_amount) : '',
+      booking_amount: ownAmount !== null ? (ownAmount ? String(ownAmount) : '') : row.booking_amount ? String(row.booking_amount) : '',
       remarks: String(row.remarks ?? ''),
     })
   }
@@ -836,7 +842,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
         ? { ...common, hirer_name: editHirerActive ? editForm.hirer_name : '', phone_number: editHirerActive ? editForm.phone_number : '', line_code: editForm.line_code,
             opt_driver1_mobile: !dropDriver && isOptingName(editForm.driver1_name) ? editForm.opt_driver1_mobile : '',
             booking_amount: editAmountActive ? editForm.booking_amount : '',
-            ...(editService ? { edit_service_no_id: editService.id } : {}) }
+            ...(editService ? { edit_service_no_id: editService.id, ...(editAmountScoped ? { amount_scope: 'service' } : {}) } : {}) }
         : { ...common, up_down: editForm.up_down,
             driver2_id: editForm.driver2_id, driver2_name: editForm.driver2_name,
             opt_driver2_id: editForm.opt_driver2_id, opt_driver2_name: editForm.opt_driver2_name,
@@ -1040,7 +1046,13 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                                 <td className="py-2 px-3 text-slate-600 text-xs">{existing.driver1_name || (wasHired ? 'Hired' : '—')}</td>
                                 <td className="py-2 px-3 text-slate-600 text-xs">{existing.hirer_name || existing.opt_driver1_name || '—'}</td>
                                 <td className="py-2 px-3 text-slate-500 text-xs">{existing.phone_number || existing.opt_driver1_mobile || '—'}</td>
-                                <td className="py-2 px-3 text-slate-600 text-xs">{existing.booking_amount ? `₹${Number(existing.booking_amount).toLocaleString('en-IN')}` : '—'}</td>
+                                {/* This service's own amount; a merged trip saved before amounts
+                                    were kept per service only has its total. */}
+                                <td className="py-2 px-3 text-slate-600 text-xs">{(() => {
+                                  const own = serviceAmountOf(existing, r.id)
+                                  if (own !== null) return own ? `₹${own.toLocaleString('en-IN')}` : '—'
+                                  return existing.booking_amount ? <span title="Total of the whole trip">₹{Number(existing.booking_amount).toLocaleString('en-IN')} <span className="text-slate-400">(trip total)</span></span> : '—'
+                                })()}</td>
                                 {/* The trip's voucher, once Trip Expenses has filed it — the
                                     row's proof that the charge reached the books. */}
                                 <td className="py-2 px-3 text-xs">
@@ -1516,7 +1528,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                       })()}
                     </div>
                     <div>
-                      <Label>Amount {editAmountActive && <span className="text-red-500">*</span>}</Label>
+                      <Label>Amount{editAmountScoped && editService ? ` (${editService.name || 'this service'})` : ''} {editAmountActive && <span className="text-red-500">*</span>}</Label>
                       <Input type="number" value={editAmountActive ? editForm.booking_amount : ''} disabled={!editAmountActive || vanFiled}
                         onChange={(e) => patchEdit({ booking_amount: e.target.value })}
                         placeholder={editAmountActive ? 'Amount' : '—'} />
