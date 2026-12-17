@@ -3542,7 +3542,7 @@ exports.bulkCreateTripsCtrl = function (req, res) {
 };
 
 exports.deletetripcreatedCtrl = function (req, res) {
-  appmdl.deletetripcreatedMdl(req.body, function (err, results) {
+  appmdl.deletetripcreatedMdl(Object.assign({}, req.body, { auth_user_id: req.auth && req.auth.usid }), function (err, results) {
     if (err) {
       res.send(500, "Server Error");
       return;

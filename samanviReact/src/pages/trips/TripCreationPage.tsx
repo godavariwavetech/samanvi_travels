@@ -248,14 +248,15 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
   // An authorized or decided trip is locked: only the approved editors (Super
   // Admin and the designated numbers) may change it.
   const tripLocked = (t: any) => !canReviseApproved && (!!t?.authorized_at || Number(t?.admin_status) === 1 || Number(t?.admin_status) === 2)
-  // Delete: never once approved (its voucher is in the books); otherwise as for Edit.
-  const tripDeletable = (t: any) => Number(t?.admin_status) !== 1 && !t?.voucher_number && !tripLocked(t)
+  // Delete follows Edit: an authorized, approved or rejected trip only for the
+  // approved editors (the server also takes an approved trip out of the books).
+  const tripDeletable = (t: any) => !tripLocked(t)
   const { mutate: deleteTrip } = useMutation({
     mutationFn: (row: any) => tripsService.deleteTrip({ id: row.id, c_number: row.c_number }),
     onSuccess: (res: any, row: any) => {
       if (res?.status === 200) {
         toast.success(`Trip ${row.c_number} deleted`)
-        for (const key of ['trips', 'trip-expenses', 'trip-audit']) qc.invalidateQueries({ queryKey: [key] })
+        for (const key of ['trips', 'trip-expenses', 'trip-audit', 'bs-transactions', 'pl-transactions', 'trial-balance', 'trial-balance-opening', 'daybook']) qc.invalidateQueries({ queryKey: [key] })
       } else toast.error(res?.msg || 'Could not delete the trip')
     },
     onError: () => toast.error('Could not delete the trip'),

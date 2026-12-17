@@ -73,6 +73,9 @@ function requirePermission(rule, action, database) {
             return res.status(403).json({ status: 403, msg: 'Permission denied' });
           });
         }
+        if (rule.approvedEditor) {
+          return require('./approvedVouchers').isApprovedEditor(userId, (ok) => ok ? next() : res.status(403).json({ status: 403, msg: 'Permission denied' }));
+        }
         return res.status(403).json({ status: 403, msg: 'Permission denied' });
       }
       next();
@@ -108,7 +111,8 @@ const API_PERMISSIONS = {
   '/updateLaundryBill': [{ subs: [43] }, 'edit'],
   '/deletelaundrybill': [{ subs: [43] }, 'delete'],
   '/tripcreated': [{ subs: [34] }, 'add'],
-  '/deletetripcreated': [{ subs: [34] }, 'delete'],
+  // Approved editors (Super Admin, DSP) delete trips from Trip Approvals without a Trip Creation Delete tick.
+  '/deletetripcreated': [{ subs: [34], approvedEditor: true }, 'delete'],
   // Filing an expense needs the separate Expense Creation grant (sub-module 213).
   '/addexpensesdetails': [{ subs: [213] }, 'add'],
   '/updateexpensesdetails': [{ subs: [35] }, 'edit'],

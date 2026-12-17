@@ -113,15 +113,16 @@ export default function AdminApprovalsPage() {
     onError: () => toast.error('Server error'),
   })
 
-  // Delete (soft) a trip that is not approved yet; an approved one has its voucher in the books.
-  const tripDeletable = (t: any) => canReviseApproved && Number(t?.admin_status) !== 1 && !t?.voucher_number
+  // Delete (soft) any trip, approved ones too, for the approved editors; an
+  // approved trip's ledger lines and voucher leave the books with it.
+  const tripDeletable = (_t: any) => canReviseApproved
   const { mutate: deleteTrip, isPending: deleting } = useMutation({
     mutationFn: (row: any) => tripsService.deleteTrip({ id: row.id, c_number: row.c_number }),
     onSuccess: (res: any, row: any) => {
       if (res?.status === 200) {
         toast.success(`Trip ${row.c_number} deleted`)
         setViewTrip(null)
-        for (const key of ['trips', 'trip-expenses', 'trip-audit']) qc.invalidateQueries({ queryKey: [key] })
+        for (const key of ['trips', 'trip-expenses', 'trip-audit', 'bs-transactions', 'pl-transactions', 'trial-balance', 'trial-balance-opening', 'daybook']) qc.invalidateQueries({ queryKey: [key] })
       } else toast.error(res?.msg || 'Could not delete the trip')
     },
     onError: () => toast.error('Could not delete the trip'),

@@ -6279,16 +6279,44 @@ ORDER BY
 };
 
 exports.deletetripcreatedMdl = function (reqdata, callback) {
-  // Soft delete (d_in = 1) of a trip and its expense rows. An approved trip
-  // has a voucher in the books, so it is refused: reject/revert it first.
+  // Soft delete (d_in = 1) of a trip with its expense and ledger rows. An
+  // approved trip is in the books, so only an approved editor (Super Admin,
+  // DSP) may delete it; its ledger lines and any linked voucher go with it.
   var id = Number(reqdata && reqdata.id);
   if (!id) return callback(null, { refused: 'No trip given' });
-  sqldb.query('SELECT id, admin_status, voucher_number FROM trip_created WHERE id = ? AND d_in = 0', [id], function (err, rows) {
+  sqldb.query('SELECT id, c_number, admin_status, voucher_number FROM trip_created WHERE id = ? AND d_in = 0', [id], function (err, rows) {
     if (err) return callback(err);
     if (!rows.length) return callback(null, { refused: 'Trip not found or already deleted' });
-    if (Number(rows[0].admin_status) === 1 || rows[0].voucher_number) return callback(null, { refused: 'An approved trip cannot be deleted' });
-    sqldb.query('UPDATE trip_created SET d_in = 1 WHERE id = ?; UPDATE tripexpenses_data SET d_in = 1 WHERE trip_creation_id = ?; UPDATE expensive_details SET d_in = 1 WHERE trip_creation_id = ?;',
-      [id, id, id], function (e2, results) { callback(e2, results); });
+    var trip = rows[0];
+    var run = function () {
+      var c = String(trip.c_number || '');
+      var q = 'UPDATE trip_created SET d_in = 1 WHERE id = ?;' +
+        ' UPDATE tripexpenses_data SET d_in = 1 WHERE trip_creation_id = ? OR (c_number = ? AND c_number <> \'\');' +
+        ' UPDATE expensive_details SET d_in = 1 WHERE trip_creation_id = ? OR (c_number = ? AND c_number <> \'\');';
+      var params = [id, id, c, id, c];
+      if (trip.voucher_number) {
+        q += ' UPDATE mainvoucher_subt SET d_in = 1 WHERE c_number = ?; UPDATE mainvoucher_t SET d_in = 1 WHERE c_number = ?;';
+        params.push(trip.voucher_number, trip.voucher_number);
+      }
+      sqldb.getConnection(function (cErr, conn) {
+        if (cErr) return callback(cErr);
+        conn.beginTransaction(function (tErr) {
+          if (tErr) { conn.release(); return callback(tErr); }
+          conn.query(q, params, function (qErr, results) {
+            if (qErr) return conn.rollback(function () { conn.release(); callback(qErr); });
+            conn.commit(function (kErr) {
+              if (kErr) return conn.rollback(function () { conn.release(); callback(kErr); });
+              conn.release(); callback(null, results);
+            });
+          });
+        });
+      });
+    };
+    if (Number(trip.admin_status) !== 1 && !trip.voucher_number) return run();
+    require('../utils/approvedVouchers').isApprovedEditor(reqdata.auth_user_id, function (ok) {
+      if (!ok) return callback(null, { refused: 'Only Super Admin or DSP can delete an approved trip' });
+      run();
+    });
   });
 };
 
