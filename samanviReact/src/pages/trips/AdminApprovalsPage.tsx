@@ -3,11 +3,11 @@ import { usePermissions } from '@/lib/usePermissions'
 import { tripDrivers, tripLineCodes, tripLineCodeList, vanTripCount } from '@/lib/tripDrivers'
 import { LineCodeChips } from '@/components/shared/LineCodeChips'
 import { motion, AnimatePresence } from 'motion/react'
-import { CheckCircle, XCircle, Clock, X, User, FileText, ShieldCheck, Pencil } from 'lucide-react'
+import { CheckCircle, XCircle, Clock, X, User, FileText, ShieldCheck, Pencil, Trash2 } from 'lucide-react'
 import { useCanReviseApproved } from '@/lib/approvedEditors'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { GlassCard, Button, Label, DataTable, Badge, PageHeader, DateRangePicker, TopNavTabs, ApprovalStatusTabs, ApprovalRowActions, ApprovalBulkButtons, ApprovalModalButtons, RejectionReasonNote } from '@/components/shared'
+import { GlassCard, Button, Label, DataTable, Badge, PageHeader, DateRangePicker, TopNavTabs, ApprovalStatusTabs, ApprovalRowActions, ApprovalBulkButtons, ApprovalModalButtons, RejectionReasonNote, askDelete } from '@/components/shared'
 import type { Column, ApprovalTab } from '@/components/shared'
 import { tripsService } from '@/services/trips.service'
 import { formatDate, todayISO, localDateTime } from '@/lib/utils'
@@ -111,6 +111,20 @@ export default function AdminApprovalsPage() {
       } else toast.error(res?.data?.msg || 'Could not authorize')
     },
     onError: () => toast.error('Server error'),
+  })
+
+  // Delete (soft) a trip that is not approved yet; an approved one has its voucher in the books.
+  const tripDeletable = (t: any) => canReviseApproved && Number(t?.admin_status) !== 1 && !t?.voucher_number
+  const { mutate: deleteTrip, isPending: deleting } = useMutation({
+    mutationFn: (row: any) => tripsService.deleteTrip({ id: row.id, c_number: row.c_number }),
+    onSuccess: (res: any, row: any) => {
+      if (res?.status === 200) {
+        toast.success(`Trip ${row.c_number} deleted`)
+        setViewTrip(null)
+        for (const key of ['trips', 'trip-expenses', 'trip-audit']) qc.invalidateQueries({ queryKey: [key] })
+      } else toast.error(res?.msg || 'Could not delete the trip')
+    },
+    onError: () => toast.error('Could not delete the trip'),
   })
 
   const everyTrip: any[] = tripData?.data ?? []
@@ -258,6 +272,11 @@ export default function AdminApprovalsPage() {
           {canReviseApproved && (
             <button type="button" title="Edit the trip" onClick={() => setEditRef(String(row.c_number))}
               className="p-1.5 text-slate-600 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100"><Pencil className="w-4 h-4" /></button>
+          )}
+          {tripDeletable(row) && (
+            <button type="button" title="Delete the trip" disabled={deleting}
+              onClick={() => askDelete(`Trip ${row.c_number}`, () => deleteTrip(row), row)}
+              className="p-1.5 text-red-600 bg-red-50 border border-red-100 rounded-lg hover:bg-red-100 disabled:opacity-50"><Trash2 className="w-4 h-4" /></button>
           )}
         </div>
       ),

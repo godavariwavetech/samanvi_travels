@@ -3547,6 +3547,7 @@ exports.deletetripcreatedCtrl = function (req, res) {
       res.send(500, "Server Error");
       return;
     }
+    if (results && results.refused) return res.send({ status: 400, msg: results.refused });
     res.send({ status: 200, data: results });
   });
 };

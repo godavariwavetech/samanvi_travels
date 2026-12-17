@@ -248,6 +248,18 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
   // An authorized or decided trip is locked: only the approved editors (Super
   // Admin and the designated numbers) may change it.
   const tripLocked = (t: any) => !canReviseApproved && (!!t?.authorized_at || Number(t?.admin_status) === 1 || Number(t?.admin_status) === 2)
+  // Delete: never once approved (its voucher is in the books); otherwise as for Edit.
+  const tripDeletable = (t: any) => Number(t?.admin_status) !== 1 && !t?.voucher_number && !tripLocked(t)
+  const { mutate: deleteTrip } = useMutation({
+    mutationFn: (row: any) => tripsService.deleteTrip({ id: row.id, c_number: row.c_number }),
+    onSuccess: (res: any, row: any) => {
+      if (res?.status === 200) {
+        toast.success(`Trip ${row.c_number} deleted`)
+        for (const key of ['trips', 'trip-expenses', 'trip-audit']) qc.invalidateQueries({ queryKey: [key] })
+      } else toast.error(res?.msg || 'Could not delete the trip')
+    },
+    onError: () => toast.error('Could not delete the trip'),
+  })
   // Keyed by van service-number id, exactly like the bus roster's gridRows: the
   // Van tab lists every van service for the date rather than starting empty.
   const [vanRows, setVanRows] = useState<Record<number, VanRow>>({})
@@ -1364,9 +1376,12 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
         columns={columns}
         data={shownTripRows}
         loading={isLoading}
-        onAction={(action, row) => { if (action === 'edit' && !tripLocked(row)) openEdit(row) }}
-        actions={['edit']}
-        rowActionAllowed={(_action, row) => !tripLocked(row)}
+        onAction={(action, row) => {
+          if (action === 'edit' && !tripLocked(row)) openEdit(row)
+          if (action === 'delete' && tripDeletable(row)) deleteTrip(row)
+        }}
+        actions={['edit', 'delete']}
+        rowActionAllowed={(action, row) => action === 'delete' ? tripDeletable(row) : !tripLocked(row)}
         icon={<Map className="w-5 h-5 text-blue-500" />}
         columnFilters={columnFilters}
         onColumnFilterChange={(k, v) => setColumnFilters((prev) => ({ ...prev, [k]: v }))}

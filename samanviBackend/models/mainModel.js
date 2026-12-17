@@ -6279,24 +6279,17 @@ ORDER BY
 };
 
 exports.deletetripcreatedMdl = function (reqdata, callback) {
-  console.log(reqdata, 3056);
-  var cntxtDtls = "in deletetripcreatedMdl";
-  var QRY_TO_EXEC = `
-    update trip_created set d_in=1 where id='${reqdata.id}';
-    update tripexpenses_data set d_in=1 where trip_creation_id='${reqdata.id}';
-    update expensive_details set d_in=1 where trip_creation_id='${reqdata.id}';
-    `;
-  if (callback && typeof callback == "function")
-    dbutil.execQuery(
-      sqldb,
-      QRY_TO_EXEC,
-      cntxtDtls,
-      function (err, results) {
-        callback(err, results);
-        return;
-      }
-    );
-  else return dbutil.execQuery(sqldb, QRY_TO_EXEC, cntxtDtls);
+  // Soft delete (d_in = 1) of a trip and its expense rows. An approved trip
+  // has a voucher in the books, so it is refused: reject/revert it first.
+  var id = Number(reqdata && reqdata.id);
+  if (!id) return callback(null, { refused: 'No trip given' });
+  sqldb.query('SELECT id, admin_status, voucher_number FROM trip_created WHERE id = ? AND d_in = 0', [id], function (err, rows) {
+    if (err) return callback(err);
+    if (!rows.length) return callback(null, { refused: 'Trip not found or already deleted' });
+    if (Number(rows[0].admin_status) === 1 || rows[0].voucher_number) return callback(null, { refused: 'An approved trip cannot be deleted' });
+    sqldb.query('UPDATE trip_created SET d_in = 1 WHERE id = ?; UPDATE tripexpenses_data SET d_in = 1 WHERE trip_creation_id = ?; UPDATE expensive_details SET d_in = 1 WHERE trip_creation_id = ?;',
+      [id, id, id], function (e2, results) { callback(e2, results); });
+  });
 };
 
 exports.getvoucherentrydataMdl = function (callback) {
