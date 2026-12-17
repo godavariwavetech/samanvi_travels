@@ -251,7 +251,8 @@ export default function AdminApprovalsPage() {
       { label: 'Debit Ledger', key: 'debit_ledger_name', filterable: true, headerClassName: 'bg-emerald-600', render: (_v: unknown, r: any) => ledgerCell(r._debit) } as Column,
       { label: 'Credit Ledger', key: 'credit_ledger_name', filterable: true, headerClassName: 'bg-emerald-600', render: (_v: unknown, r: any) => ledgerCell(r._credit) } as Column,
     ]),
-    { label: 'Remarks', key: 'remarks', render: (v) => <span className="text-xs text-slate-500 truncate max-w-[10rem] block">{String(v ?? '—')}</span> },
+    // The expense's own remarks once it is filed; the trip's from creation before that.
+    { label: 'Remarks', key: 'remarks', render: (v, r: any) => <span className="text-xs text-slate-500 truncate max-w-[10rem] block">{String(r.expense_remarks || v || '—')}</span> },
     ...(tab === 'rejected' ? [{ label: 'Reason', key: 'rejection_reason', render: (v: unknown) => v ? <span className="text-red-700 text-xs max-w-[220px] line-clamp-2 block">{String(v)}</span> : <span className="text-slate-300">—</span> } as Column] : []),
     {
       label: 'Action', key: 'id',

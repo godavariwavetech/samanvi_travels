@@ -2570,10 +2570,10 @@ export default function TripExpensesPage() {
                   </>)}
                   <div><p className="text-[10px] font-bold uppercase text-slate-400">{viewIsVan ? 'Expense Filed' : 'Amount'}</p><p className="text-sm font-bold text-slate-900">₹{Number(viewModal.row?.grantotal ?? 0).toLocaleString('en-IN')}</p></div>
                 </div>
-                {viewModal.row?.remarks && (
+                {(viewModal.row?.expense_remarks || viewModal.row?.remarks) && (
                   <div className="p-4 bg-amber-50/50 border border-amber-100 rounded-2xl">
                     <p className="text-xs font-bold uppercase text-slate-500 mb-1">Remarks</p>
-                    <p className="text-sm text-slate-700 whitespace-pre-wrap">{viewModal.row.remarks}</p>
+                    <p className="text-sm text-slate-700 whitespace-pre-wrap">{viewModal.row.expense_remarks || viewModal.row.remarks}</p>
                   </div>
                 )}
                 {viewModal.loading ? (

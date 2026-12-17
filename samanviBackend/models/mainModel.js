@@ -3248,6 +3248,7 @@ exports.getexpensesMdl = function (data, callback) {
   -- The other services merged into this van trip: No. of Trips counts them.
   (SELECT GROUP_CONCAT(ms.service_no_id ORDER BY ms.id) FROM trip_merged_services ms WHERE ms.trip_id = t.id) AS merged_service_ids,
   (SELECT GROUP_CONCAT(CONCAT(sa.service_no_id, ':', COALESCE(sa.amount, '')) SEPARATOR '|') FROM trip_service_amounts sa WHERE sa.trip_id = t.id) AS service_amounts,
+  (SELECT te_r.remarks FROM tripexpenses_data te_r WHERE te_r.c_number = t.c_number AND te_r.d_in = 0 ORDER BY te_r.id DESC LIMIT 1) AS expense_remarks,
   -- The route's rates, so an unfiled trip can show what it is expected to pay.
   dn.driverOneBeta AS rt_driver1_beta, dn.driverTwoBeta AS rt_driver2_beta, dn.helperBeta AS rt_helper_beta, dn.conductorBeta AS rt_conductor_beta, dn.parkingAmount AS rt_parking,
   -- Approval of the trip's voucher (Voucher Approvals), which locks the expense
@@ -3755,6 +3756,7 @@ exports.getexpensesfiltere = function (data, callback) {
   -- The other services merged into this van trip: No. of Trips counts them.
   (SELECT GROUP_CONCAT(ms.service_no_id ORDER BY ms.id) FROM trip_merged_services ms WHERE ms.trip_id = t.id) AS merged_service_ids,
   (SELECT GROUP_CONCAT(CONCAT(sa.service_no_id, ':', COALESCE(sa.amount, '')) SEPARATOR '|') FROM trip_service_amounts sa WHERE sa.trip_id = t.id) AS service_amounts,
+  (SELECT te_r.remarks FROM tripexpenses_data te_r WHERE te_r.c_number = t.c_number AND te_r.d_in = 0 ORDER BY te_r.id DESC LIMIT 1) AS expense_remarks,
   -- The route's rates, so an unfiled trip can show what it is expected to pay.
   dn.driverOneBeta AS rt_driver1_beta, dn.driverTwoBeta AS rt_driver2_beta, dn.helperBeta AS rt_helper_beta, dn.conductorBeta AS rt_conductor_beta, dn.parkingAmount AS rt_parking,
   -- Approval of the trip's voucher (Voucher Approvals), which locks the expense
@@ -5562,10 +5564,11 @@ exports.tripcreated = function (c_id, c_number, data, callback) {
     // visible only in this process's log. Report it instead.
     if (selErr) { callback(selErr, null); return; }
     var before = (rows && rows[0]) ? rows[0] : {};
-    // The Amount is what Trip Creation entered. Filing or approving the
+    // The Amount and Remarks are what Trip Creation entered. Filing or approving the
     // expense (Trip Expenses' save, source 'expense') never rewrites it: the
     // ledgers posted carry their own amounts.
-    if (data.source === 'expense') delete data.booking_amount;
+    // Nor its Remarks: the expense keeps its own (tripexpenses_data.remarks).
+    if (data.source === 'expense') { delete data.booking_amount; delete data.remarks; }
 
     // A merged van trip's Amount is the total of its services' own amounts
     // (trip_service_amounts). An edit opened from one service's row
@@ -6286,6 +6289,7 @@ exports.gettripceated1Mdl = function (callback) {
   t.*,
   (SELECT GROUP_CONCAT(ms.service_no_id ORDER BY ms.id) FROM trip_merged_services ms WHERE ms.trip_id = t.id) AS merged_service_ids,
   (SELECT GROUP_CONCAT(CONCAT(sa.service_no_id, ':', COALESCE(sa.amount, '')) SEPARATOR '|') FROM trip_service_amounts sa WHERE sa.trip_id = t.id) AS service_amounts,
+  (SELECT te_r.remarks FROM tripexpenses_data te_r WHERE te_r.c_number = t.c_number AND te_r.d_in = 0 ORDER BY te_r.id DESC LIMIT 1) AS expense_remarks,
   COALESCE(NULLIF(d1.nickname, ''), d1.driver_name, t.driver1_name) AS driver1_name,
   COALESCE(NULLIF(d2.nickname, ''), d2.driver_name, t.driver2_name) AS driver2_name,
   COALESCE(h.helper_name, t.helper_name) AS helper_name,
@@ -13763,6 +13767,7 @@ exports.getpdfpatchdata1Mdl = function (data, callback) {
   t.*,
   (SELECT GROUP_CONCAT(ms.service_no_id ORDER BY ms.id) FROM trip_merged_services ms WHERE ms.trip_id = t.id) AS merged_service_ids,
   (SELECT GROUP_CONCAT(CONCAT(sa.service_no_id, ':', COALESCE(sa.amount, '')) SEPARATOR '|') FROM trip_service_amounts sa WHERE sa.trip_id = t.id) AS service_amounts,
+  (SELECT te_r.remarks FROM tripexpenses_data te_r WHERE te_r.c_number = t.c_number AND te_r.d_in = 0 ORDER BY te_r.id DESC LIMIT 1) AS expense_remarks,
   COALESCE(NULLIF(d1.nickname, ''), d1.driver_name, t.driver1_name) AS driver1_name,
   COALESCE(NULLIF(d2.nickname, ''), d2.driver_name, t.driver2_name) AS driver2_name,
   COALESCE(h.helper_name, t.helper_name) AS helper_name,
