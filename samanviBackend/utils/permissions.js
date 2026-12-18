@@ -97,6 +97,9 @@ const API_PERMISSIONS = {
   '/submitvoucherentrydata': [{ subs: [36] }, 'add'],
   '/updatevoucherentry': [{ subs: [36, 61], superAdminEdit: true }, 'edit'],
   '/deletevoucherentry': [{ subs: [36, 61] }, 'delete'],
+  // Payables > Already Paid: settling a due without a voucher needs the Voucher Entry rights.
+  '/markpayablesalreadypaid': [{ subs: [36] }, 'add'],
+  '/undopayablesalreadypaid': [{ subs: [36, 61], superAdminEdit: true }, 'edit'],
   '/updatevoucherentrystatus': [{ subs: [61] }, 'approve'],
   '/updatetripadminstatus': [{ module: 18 }, 'approve'],
   '/authorizetrip': [{ module: 18 }, 'authorize'],

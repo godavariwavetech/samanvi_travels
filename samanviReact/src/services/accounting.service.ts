@@ -64,6 +64,11 @@ export const accountingService = {
     api.post('/updatepayablesvoucherentry', securePayload(data)).then((r) => r.data),
   getPayablesSettledRows: (data: unknown) =>
     api.post('/getpayablessettledrows', data).then((r) => r.data),
+  // Payables > Already Paid: settle dues without making a voucher, list them, undo one.
+  markAlreadyPaid: (data: { ledger_id: number; rows: { source_table: string; source_id: number; due: number; remarks: string; date: string }[] }) =>
+    api.post('/markpayablesalreadypaid', data).then((r) => r.data),
+  getAlreadyPaid: (data: { ledger_id: number }) => api.post('/getpayablesalreadypaid', data).then((r) => r.data),
+  undoAlreadyPaid: (data: { id: number; reason: string }) => api.post('/undopayablesalreadypaid', data).then((r) => r.data),
   getPayablesPaymentHistory: (data: { source_table: string; source_id: number }) =>
     api.post('/getpayablespaymenthistory', data).then((r) => r.data),
 

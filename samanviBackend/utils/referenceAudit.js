@@ -21,6 +21,11 @@ function tripSteps(a) {
 const noAuthorization = () => step('Authorized', null, null, 'not_applicable');
 
 async function loadReferenceAudit(pool, reference, getTripAudit) {
+  const found = await loadRecordAudit(pool, reference, getTripAudit);
+  if (found) found.steps.push(...(await require('./alreadyPaid').eventsFor(pool, reference)).map(e => step(e.label, e.who, e.when, 'done', e.userId)));
+  return found;
+}
+async function loadRecordAudit(pool, reference, getTripAudit) {
   const query = (sql, values) => new Promise((resolve, reject) => pool.query(sql, values, (err, rows) => err ? reject(err) : resolve(rows)));
   if (/^T\d+$/i.test(reference)) {
     const trip = await new Promise((resolve, reject) => getTripAudit({ c_number: reference }, (err, row) => err ? reject(err) : resolve(row)));

@@ -108,7 +108,9 @@ export default function ReferenceAuditModal({ reference, onClose, initialRecord,
 
   const [hidden, setHidden] = useState(false)
   const [voucherMissing, setVoucherMissing] = useState(false)
-  const record = data?.report?.record ?? initialRecord ?? null
+  // A trip opened from a page without its row (Payables, Ledger Wise) shows the trip itself.
+  const rowRecord = data?.report?.record ?? initialRecord ?? null
+  const record = rowRecord ?? data?.report?.trip ?? null
   const ledger: any[] = data?.report?.ledger ?? []
   const title = data?.module || moduleLabel || 'Record Details'
   const date = record?.voucherdate ?? record?.date ?? record?.value_date ?? record?.created_at ?? record?.trip_date
@@ -123,7 +125,7 @@ export default function ReferenceAuditModal({ reference, onClose, initialRecord,
   const balanced = hasSides && Math.abs(debitTotal - creditTotal) < 0.01
   const ledgerTitle = title === 'Voucher' ? 'Journal Entry' : 'Transaction Entries'
   // Every Trip / Fuel / Laundry record gets its module's actions unless the page supplied its own.
-  const actions = footerActions ?? (data?.module && ACTION_MODULES.includes(data.module) && record
+  const actions = footerActions ?? (data?.module && ACTION_MODULES.includes(data.module) && rowRecord
     ? <RecordActions module={data.module} reference={reference} record={record} onClose={onClose} setHidden={setHidden} />
     : undefined)
 

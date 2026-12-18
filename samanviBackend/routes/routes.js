@@ -464,6 +464,9 @@ router.post('/getbetadata', verifyToken,routcontroller.getbetadataCtrl);
 router.post('/submitpayablesvoucherentry',verifyToken, routcontroller.submitpayablesvoucherentryCtrl);
 router.post('/updatepayablesvoucherentry',verifyToken, routcontroller.updatepayablesvoucherentryCtrl);
 router.post('/getpayablessettledrows', routcontroller.getpayablessettledrowsCtrl);
+router.post('/markpayablesalreadypaid',verifyToken, routcontroller.markPayablesAlreadyPaidCtrl);
+router.post('/undopayablesalreadypaid',verifyToken, routcontroller.undoPayablesAlreadyPaidCtrl);
+router.post('/getpayablesalreadypaid',verifyToken, routcontroller.getPayablesAlreadyPaidCtrl);
 router.post('/getpayablespaymenthistory', verifyToken, routcontroller.getPayablesPaymentHistoryCtrl);
 
 router.get("/getvoucherapproveddata", routcontroller.getvoucherapproveddataCtrl);

@@ -14305,6 +14305,8 @@ function computeRestoreState(sourceTable, sourceId, c_number, amount, cb) {
     const liveQry = `SELECT DISTINCT c_number FROM mainvoucher_t WHERE d_in = 0 AND c_number IN (?)`;
     dbutil.execQuery(sqldb, { sql: liveQry, values: [others] }, 'computeRestoreState', function (lErr, liveRows) {
       const live = {};
+      // An Already Paid mark has no voucher; it holds its share until undone.
+      others.filter(require('../utils/alreadyPaid').isMark).forEach(function (c) { live[c] = true; });
       if (lErr || !Array.isArray(liveRows)) others.forEach(function (c) { live[c] = true; });
       else liveRows.forEach(function (r) { live[r.c_number] = true; });
       const kept = others.filter(function (c) { return live[c]; });

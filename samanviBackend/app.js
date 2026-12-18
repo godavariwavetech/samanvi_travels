@@ -564,6 +564,8 @@ sqldb_init.query(`
     else console.log('payables_payment_history table ready');
 });
 
+require('./utils/alreadyPaid').createTable(sqldb_init);
+
 // expensive_details can't carry an inline payables_settled_by column like
 // mainvoucher_subt/fuelentry_subt/laundrybill_subt do — it's already at
 // MariaDB's max row size. This side table is the substitute: it's how a

@@ -6087,6 +6087,19 @@ exports.getpayablessettledrowsCtrl = function (req, res) {
   });
 };
 
+const alreadyPaid = require('../utils/alreadyPaid');
+const alreadyPaidReply = (res, work, done) => work.then(
+  out => res.send({ status: 200, ...done(out) }),
+  err => {
+    if (!err.refuse) console.error('[already paid]', err.message);
+    res.send({ status: err.refuse ? 409 : 500, message: err.refuse ? err.message : 'Server Error' });
+  });
+exports.markPayablesAlreadyPaidCtrl = (req, res) => alreadyPaidReply(res, alreadyPaid.mark(sqldb, req.auth, req.body || {}),
+  out => ({ data: out, message: `${out.count} transaction${out.count === 1 ? '' : 's'} marked as already paid` }));
+exports.undoPayablesAlreadyPaidCtrl = (req, res) => alreadyPaidReply(res, alreadyPaid.undo(sqldb, req.auth, req.body || {}),
+  () => ({ message: 'Undone. The amount is due again' }));
+exports.getPayablesAlreadyPaidCtrl = (req, res) => alreadyPaidReply(res, alreadyPaid.list(sqldb, (req.body || {}).ledger_id), out => ({ data: out }));
+
 exports.getPayablesPaymentHistoryCtrl = function (req, res) {
   var data = req.body;
   if (!data.source_table || !data.source_id) {

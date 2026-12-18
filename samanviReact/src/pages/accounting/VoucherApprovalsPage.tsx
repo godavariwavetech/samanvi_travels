@@ -929,6 +929,8 @@ export default function VoucherApprovalsPage({ viewRef, onViewClose, onNotFound 
     qc.invalidateQueries({ queryKey: ['voucher-approved-all'] })
     qc.invalidateQueries({ queryKey: ['voucher-rejected-all'] })
     qc.invalidateQueries({ queryKey: ['voucher-search'] })
+    // Opened over another page (Ledger Wise, ...): go back to it.
+    if (embedded) onViewClose?.()
   }
 
   // Sync viewModal header fields when modalData refetches (e.g. after editing via Payables tab)
@@ -1231,6 +1233,8 @@ export default function VoucherApprovalsPage({ viewRef, onViewClose, onNotFound 
   }, [modalData, modalLoading])
   useEffect(() => {
     if (viewModal) { shown.current = true; return }
+    // Payables opened from this view lives inside it: stay until that closes too.
+    if (payablesEdit) return
     if (embedded && shown.current) { shown.current = false; onViewClose?.() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewModal])
