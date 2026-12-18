@@ -1762,12 +1762,12 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
       r.trip_status || '-',
       r.vehicleNo || r.bus_no || '-',
       r.description || '-',
-      displayAmt(r).toFixed(2),
-      (r.temppayment || 0).toFixed(2),
-      isCreditAcct(r) ? (r.tempbalance || 0).toFixed(2) : '-',
+      displayAmt(r),
+      r.temppayment || 0,
+      isCreditAcct(r) ? r.tempbalance || 0 : '-',
       r.payablesremarks || '',
     ])
-    const totalRow = ['', '', '', '', '', '', '', 'Grand Total', grandAmount.toFixed(2), grandPayment.toFixed(2), grandBalance.toFixed(2), '']
+    const totalRow = ['', '', '', '', '', '', '', 'Grand Total', grandAmount, grandPayment, grandBalance, '']
     const data = [headers, ...dataRows, totalRow]
     const ws = XLSX.utils.aoa_to_sheet(data)
     ws['!cols'] = data[0].map((_: any, i: number) => ({ wch: Math.max(...data.map(r => String(r[i] ?? '').length)) + 2 }))
@@ -1876,9 +1876,6 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
           title={`Payables${ledgerName ? ` — ${ledgerName}` : ''}`}
           subtitle="Track and record outstanding payable transactions"
         />
-        <div className="ml-auto flex items-center gap-2">
-          <ExportMenu disabled={rows.length === 0} onExport={(f) => f === 'excel' ? exportToExcel() : exportToPDF()} />
-        </div>
       </div>
 
       {editVoucher && (
@@ -1980,6 +1977,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
                   ))}
                 </div>
                 {onlyKeys && <span className="text-xs text-slate-500">Checkboxes are locked here. Press <strong>All records</strong> to add or remove a record.</span>}
+                <ExportMenu className="ml-auto" onExport={(f) => f === 'excel' ? exportToExcel() : exportToPDF()} />
               </div>
               <DualScrollTable tableClassName="overflow-auto max-h-[70vh]">
                 <table className="w-full text-sm border-collapse">

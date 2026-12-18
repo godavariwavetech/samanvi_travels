@@ -8,6 +8,14 @@ export function signedBalance(ob: { type?: string; amount?: number } | null | un
   return 0
 }
 
+// Order of one day's entries in a ledger: Receipt, Contra, General (Journal and
+// everything that is not a voucher type of its own: trips, fuel, laundry, job
+// sheets, debit / credit notes), then Payment.
+export function voucherTypeRank(type: unknown): number {
+  const t = String(type ?? '').trim().toLowerCase()
+  return t === 'receipt' ? 0 : t === 'contra' ? 1 : t === 'payment' ? 3 : 2
+}
+
 // Indian digit grouping (1,23,456.00), always two decimals.
 export function fmtAmount(n: number): string {
   return (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })

@@ -9,7 +9,7 @@ import { useLocation } from 'react-router'
 import { GlassCard, Button, Label, PageHeader, ColumnFilterDropdown, FYSelector, DualScrollTable, ExportMenu, ReportColumnPicker, toggleInSet, reportQuantity, reportRate, LedgerGroupTag, useLedgerGroupOf, DateRangePicker } from '@/components/shared'
 import { ledgerGroupName, todayISO } from '@/lib/utils'
 import { accountingService } from '@/services/accounting.service'
-import { balStr, balCls } from '@/lib/ledgerFormat'
+import { balStr, balCls, voucherTypeRank } from '@/lib/ledgerFormat'
 import { useFYStore } from '@/store/fy.store'
 import { getCurrentFY, defaultReportRange } from '@/lib/fy'
 import * as XLSX from 'xlsx'
@@ -703,7 +703,9 @@ export default function LedgerWisePage() {
       ...(tx.laundrybill_subt ?? []),
       ...(tx.jobsheet_subt ?? []),
     ].map(r => ({ ...r, amount: Math.abs(Number(r.amount ?? 0)) }))
-    return all.sort((a, b) => resolveDate(a).getTime() - resolveDate(b).getTime())
+    // By day, then by type within the day; the running balance follows this order.
+    const day = (r: any) => { const d = resolveDate(r); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() }
+    return all.sort((a, b) => day(a) - day(b) || voucherTypeRank(a.vouchertype) - voucherTypeRank(b.vouchertype) || resolveDate(a).getTime() - resolveDate(b).getTime())
   }, [raw])
 
   const { rows, closingBalance } = useMemo(() => {

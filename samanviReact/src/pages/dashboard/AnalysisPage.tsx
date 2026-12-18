@@ -3,6 +3,7 @@ import { motion } from 'motion/react'
 import { Bus, Users, AlertTriangle, CheckCircle, Clock } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { GlassCard, TopNavTabs, PageHeader, Badge, DualScrollTable } from '@/components/shared'
+import { TableExport } from '@/components/shared/TableExport'
 import { mastersService } from '@/services/masters.service'
 import { fuelService } from '@/services/fuel.service'
 
@@ -79,7 +80,7 @@ export default function AnalysisPage() {
   }
 
   const filteredBuses = filter === 'all' ? busList : busList.filter((b) => getVehicleWorstStatus(b) === filter)
-  const filteredDrivers = filter === 'all' ? driverList : driverList.filter((d) => getExpiryStatus(d.dl_expiry_date_date) === filter)
+  const filteredDrivers = filter === 'all' ? driverList : driverList.filter((d) => getExpiryStatus(d.dl_expiry_date) === filter)
 
   const countBusByStatus = (s: ExpiryStatus) => busList.filter((b) => getVehicleWorstStatus(b) === s).length
   const countDrvByStatus = (s: ExpiryStatus) => driverList.filter((d) => getExpiryStatus(d.dl_expiry_date) === s).length
@@ -138,12 +139,13 @@ export default function AnalysisPage() {
 
       {/* Vehicle table */}
       {isVehicle && (
-        <GlassCard className="overflow-hidden">
-          <div className="p-5 border-b border-slate-100 bg-white/40">
+        <div data-export-table><GlassCard className="overflow-hidden">
+          <div className="p-5 border-b border-slate-100 bg-white/40 flex items-center">
             <h3 className="font-bold text-slate-900 text-lg flex items-center gap-2">
               <Bus className="w-5 h-5 text-blue-500" /> Vehicle Document Status
               <span className="text-sm font-normal text-slate-500">({filteredBuses.length} vehicles)</span>
             </h3>
+            <TableExport title="Vehicle Document Status" disabled={!filteredBuses.length} />
           </div>
           <DualScrollTable tableClassName="overflow-auto max-h-[70vh]">
             <table className="w-full text-left min-w-[900px]">
@@ -174,17 +176,18 @@ export default function AnalysisPage() {
               </tbody>
             </table>
           </DualScrollTable>
-        </GlassCard>
+        </GlassCard></div>
       )}
 
       {/* Driver table */}
       {!isVehicle && (
-        <GlassCard className="overflow-hidden">
-          <div className="p-5 border-b border-slate-100 bg-white/40">
+        <div data-export-table><GlassCard className="overflow-hidden">
+          <div className="p-5 border-b border-slate-100 bg-white/40 flex items-center">
             <h3 className="font-bold text-slate-900 text-lg flex items-center gap-2">
               <Users className="w-5 h-5 text-emerald-500" /> Driver Licence Status
               <span className="text-sm font-normal text-slate-500">({filteredDrivers.length} drivers)</span>
             </h3>
+            <TableExport title="Driver Licence Status" disabled={!filteredDrivers.length} />
           </div>
           <DualScrollTable tableClassName="overflow-auto max-h-[70vh]">
             <table className="w-full text-left min-w-[600px]">
@@ -215,7 +218,7 @@ export default function AnalysisPage() {
               </tbody>
             </table>
           </DualScrollTable>
-        </GlassCard>
+        </GlassCard></div>
       )}
     </motion.div>
   )

@@ -2,6 +2,7 @@
 import { Map, Bus, Fuel, Wrench, Users, FileText, Shirt, CheckCircle } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { GlassCard, Badge, PageHeader, DualScrollTable } from '@/components/shared'
+import { TableExport } from '@/components/shared/TableExport'
 import { mastersService } from '@/services/masters.service'
 import { tripsService } from '@/services/trips.service'
 import { fuelService } from '@/services/fuel.service'
@@ -91,12 +92,13 @@ export default function DashboardPage() {
       </div>
 
       {/* Recent Trips */}
-      <GlassCard className="overflow-hidden">
-        <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+      <div data-export-table><GlassCard className="overflow-hidden">
+        <div className="p-5 border-b border-slate-100 flex items-center gap-3">
           <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
             <Map className="w-5 h-5 text-blue-500" /> Recent Trips
           </h3>
           <span className="text-xs text-slate-400 font-medium">Last {recentTrips.length} entries</span>
+          <TableExport title="Recent Trips" disabled={!recentTrips.length} />
         </div>
         {loadTrip ? (
           <div className="p-8 text-center text-slate-400">Loading trips…</div>
@@ -131,7 +133,7 @@ export default function DashboardPage() {
             </table>
           </DualScrollTable>
         )}
-      </GlassCard>
+      </GlassCard></div>
 
       {/* Garage Repairs summary */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">

@@ -8,6 +8,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { GlassCard, Button, Input, Label, DataTable, PageHeader, FYSelector, DateRangePicker, DualScrollTable, LedgerGroupTag, useLedgerGroupOf, DateField, askDelete } from '@/components/shared'
 import { AmountWords } from '@/components/shared/AmountWords'
+import { TableExport } from '@/components/shared/TableExport'
 import type { Column } from '@/components/shared'
 import { accountingService } from '@/services/accounting.service'
 import { mastersService } from '@/services/masters.service'
@@ -1371,12 +1372,13 @@ export default function VoucherApprovalsPage({ viewRef, onViewClose, onNotFound 
         }, {})).sort((a, b) => b[1] - a[1])
         return createPortal(
           <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4" onClick={() => setBankSkipped(null)}>
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[85vh] flex flex-col" data-export-table onClick={(e) => e.stopPropagation()}>
               <div className="flex items-start justify-between gap-3 px-6 py-4 border-b border-slate-100">
                 <div>
                   <h3 className="text-lg font-bold text-slate-900">{bankSkipped.length} payment{bankSkipped.length !== 1 ? 's' : ''} left out of the bank file</h3>
                   <p className="text-xs text-slate-500">The rest were downloaded. Fix these on the Staff page (bank details) and download again.</p>
                 </div>
+                <TableExport title="Payments left out of the bank file" />
                 <button onClick={() => setBankSkipped(null)} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100" title="Close"><X className="w-5 h-5" /></button>
               </div>
               <div className="px-6 py-3 flex flex-wrap gap-2 border-b border-slate-100">

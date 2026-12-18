@@ -8,6 +8,7 @@ import {
   DataTable, DetailField, DetailGrid, LedgerSideLists, RecordModal, RejectionReasonNote,
 } from '@/components/shared'
 import type { ApprovalTab, Column } from '@/components/shared'
+import { TableExport } from '@/components/shared/TableExport'
 import ActivityHistory from '@/components/shared/ActivityHistory'
 import { accountingService } from '@/services/accounting.service'
 import { payrollService } from '@/services/payroll.service'
@@ -150,6 +151,8 @@ export function SalaryVouchers({ payType, periodLabel, vouchers, loading }: {
             </DetailGrid>
             <RejectionReasonNote reason={view.rejection_reason} />
             <LedgerSideLists rows={view.lines} />
+            <div data-export-table>
+            <div className="flex items-center mb-2"><p className="text-xs font-bold uppercase text-slate-500">Employees</p><TableExport title={`Salary Voucher ${view.c_number}`} /></div>
             <div className="rounded-xl border border-slate-200 overflow-auto max-h-80">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-slate-100 text-left text-[11px] font-bold uppercase text-slate-500">
@@ -163,12 +166,13 @@ export function SalaryVouchers({ payType, periodLabel, vouchers, loading }: {
                       <td className="px-4 py-2 text-right">₹{formatAmount(s.duty_amount)}</td><td className="px-4 py-2 text-right">₹{formatAmount(s.arrears)}</td>
                       <td className="px-4 py-2 text-right">₹{formatAmount(s.advances)}</td><td className="px-4 py-2 text-right font-bold">₹{formatAmount(s.final_amount)}</td>
                       <td className="px-4 py-2"><Badge variant={s.status === 'Paid' ? 'success' : 'warning'}>{s.status === 'Paid' ? 'Paid' : 'Not paid'}</Badge>
-                        {s.status !== 'Paid' && canApprove && <button type="button" disabled={busy} onClick={() => markPaid(s)} className="ml-2 text-xs font-semibold text-blue-700 underline disabled:opacity-50">Mark paid</button>}
+                        {s.status !== 'Paid' && canApprove && <button type="button" data-no-export disabled={busy} onClick={() => markPaid(s)} className="ml-2 text-xs font-semibold text-blue-700 underline disabled:opacity-50">Mark paid</button>}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </div>
             </div>
             <div>
               <p className="text-xs font-bold uppercase text-slate-500 mb-3">History</p>

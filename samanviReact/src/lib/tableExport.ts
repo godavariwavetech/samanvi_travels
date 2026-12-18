@@ -54,7 +54,7 @@ function domText(node: Node): string {
   if (node.nodeType !== Node.ELEMENT_NODE) return ''
   const el = node as Element
   const tag = el.tagName.toUpperCase()
-  if (tag === 'SVG' || tag === 'STYLE' || tag === 'SCRIPT') return ''
+  if (tag === 'SVG' || tag === 'STYLE' || tag === 'SCRIPT' || el.hasAttribute('data-no-export')) return ''
   if (tag === 'SELECT') return (el as HTMLSelectElement).selectedOptions?.[0]?.text ?? ''
   if (tag === 'INPUT') {
     const input = el as HTMLInputElement
