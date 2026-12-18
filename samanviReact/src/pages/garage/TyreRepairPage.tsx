@@ -177,7 +177,7 @@ export default function TyreRepairPage() {
           </div>
           {form.has_cost && (
             <>
-              <div><Label>Amount (₹)</Label><Input type="number" value={form.cost} onChange={handleCostChange} /></div>
+              <div><Label>Amount (₹)</Label><Input words type="number" value={form.cost} onChange={handleCostChange} /></div>
               <div><Label>Vendor</Label>
                 <SearchableSelect
                   value={form.vendor_id}
@@ -218,7 +218,7 @@ export default function TyreRepairPage() {
                   </div>
                   <div className="p-3 space-y-2">
                     {debit.map((entry, i) => (
-                      <div key={i} className="flex gap-2 items-center">
+                      <div key={i} className="amount-row flex gap-2 items-center">
                         <div className="flex-[3] min-w-0">
                           <SearchableSelect value={entry.ledger_id} displayLabel={entry.ledger_name}
                             onChange={v => { const nm = ledgerList.find((l: any) => String(l.id) === v)?.temple_name || ''; setDebit(rows => rows.map((r, ri) => ri !== i ? r : { ...r, ledger_id: v, ledger_name: nm })) }}
@@ -226,7 +226,7 @@ export default function TyreRepairPage() {
                             options={ledgerOptions} placeholder="Select Ledger" onReload={() => reloadLedgers()} reloading={loadingLedgers} />
                         </div>
                         <div className="flex-[2] min-w-0">
-                          <Input type="number" placeholder="Amount" value={entry.amount}
+                          <Input words type="number" placeholder="Amount" value={entry.amount}
                             onChange={e => setDebit(rows => rows.map((r, ri) => ri !== i ? r : { ...r, amount: e.target.value }))} />
                         </div>
                         {debit.length > 1 && (
@@ -244,7 +244,7 @@ export default function TyreRepairPage() {
                   </div>
                   <div className="p-3 space-y-2">
                     {credit.map((entry, i) => (
-                      <div key={i} className="flex gap-2 items-center">
+                      <div key={i} className="amount-row flex gap-2 items-center">
                         <div className="flex-[3] min-w-0">
                           <SearchableSelect value={entry.ledger_id} displayLabel={entry.ledger_name}
                             onChange={v => { const nm = ledgerList.find((l: any) => String(l.id) === v)?.temple_name || ''; setCredit(rows => rows.map((r, ri) => ri !== i ? r : { ...r, ledger_id: v, ledger_name: nm })) }}
@@ -252,7 +252,7 @@ export default function TyreRepairPage() {
                             options={ledgerOptions} placeholder="Select Ledger" onReload={() => reloadLedgers()} reloading={loadingLedgers} />
                         </div>
                         <div className="flex-[2] min-w-0">
-                          <Input type="number" placeholder="Amount" value={entry.amount}
+                          <Input words type="number" placeholder="Amount" value={entry.amount}
                             onChange={e => setCredit(rows => rows.map((r, ri) => ri !== i ? r : { ...r, amount: e.target.value }))} />
                         </div>
                         {credit.length > 1 && (

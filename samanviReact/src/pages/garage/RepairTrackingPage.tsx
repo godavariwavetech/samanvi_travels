@@ -1734,7 +1734,7 @@ export default function RepairTrackingPage() {
                             </div>
                             <div className="p-3 space-y-2">
                               {block.debit.map((entry, i) => (
-                                <div key={i} className="flex gap-2 items-center">
+                                <div key={i} className="amount-row flex gap-2 items-center">
                                   <div className="flex-[3] min-w-0">
                                     <SearchableSelect
                                       value={entry.ledger_id}
@@ -1750,7 +1750,7 @@ export default function RepairTrackingPage() {
                                     />
                                   </div>
                                   <div className="flex-[2] min-w-0">
-                                    <Input type="number" placeholder="Amount" value={entry.amount}
+                                    <Input words type="number" placeholder="Amount" value={entry.amount}
                                       onChange={e => setVoucherBlocks(bs => bs.map((b, bi) => bi !== bIdx ? b : { ...b, debit: b.debit.map((en, ei) => ei !== i ? en : { ...en, amount: e.target.value }) }))} />
                                   </div>
                                   {block.debit.length > 1 && (
@@ -1775,7 +1775,7 @@ export default function RepairTrackingPage() {
                             </div>
                             <div className="p-3 space-y-2">
                               {block.credit.map((entry, i) => (
-                                <div key={i} className="flex gap-2 items-center">
+                                <div key={i} className="amount-row flex gap-2 items-center">
                                   <div className="flex-[3] min-w-0">
                                     <SearchableSelect
                                       value={entry.ledger_id}
@@ -1791,7 +1791,7 @@ export default function RepairTrackingPage() {
                                     />
                                   </div>
                                   <div className="flex-[2] min-w-0">
-                                    <Input type="number" placeholder="Amount" value={entry.amount}
+                                    <Input words type="number" placeholder="Amount" value={entry.amount}
                                       onChange={e => setVoucherBlocks(bs => bs.map((b, bi) => bi !== bIdx ? b : { ...b, credit: b.credit.map((en, ei) => ei !== i ? en : { ...en, amount: e.target.value }) }))} />
                                   </div>
                                   {block.credit.length > 1 && (
@@ -1838,7 +1838,7 @@ export default function RepairTrackingPage() {
                                     <Input type="number" min="1" value={p.qty} onChange={(e) => updateBlockPart(bIdx, pIdx, 'qty', e.target.value)} />
                                   </div>
                                   <div className="flex-[1.5] min-w-0">
-                                    <Input type="number" placeholder="0.00" value={p.rate} onChange={(e) => updateBlockPart(bIdx, pIdx, 'rate', e.target.value)} />
+                                    <Input words type="number" placeholder="0.00" value={p.rate} onChange={(e) => updateBlockPart(bIdx, pIdx, 'rate', e.target.value)} />
                                   </div>
                                   <div className="flex-[1.5] min-w-0">
                                     <Input className="bg-slate-100 font-bold text-right" disabled value={((parseFloat(p.qty) || 0) * (parseFloat(p.rate) || 0)).toLocaleString('en-IN')} />
@@ -1886,7 +1886,7 @@ export default function RepairTrackingPage() {
                       <div><Label>Part Number</Label><Input placeholder="e.g. PT-001" value={newPart.part_number} onChange={(e) => setNewPart(s => ({ ...s, part_number: e.target.value }))} /></div>
                       <div><Label>Category</Label><SearchableSelect value={newPart.category_id} onChange={(v) => setNewPart(s => ({ ...s, category_id: v }))} options={catOptions} placeholder="Select Category" onReload={() => reloadCats()} reloading={loadingCats} /></div>
                       <div><Label>Part Name <span className="text-red-500">*</span></Label><Input placeholder="e.g. Oil Filter" value={newPart.part_name} onChange={(e) => setNewPart(s => ({ ...s, part_name: e.target.value }))} /></div>
-                      <div><Label>Price (₹) <span className="text-red-500">*</span></Label><Input type="number" placeholder="0.00" value={newPart.price} onChange={(e) => setNewPart(s => ({ ...s, price: e.target.value }))} /></div>
+                      <div><Label>Price (₹) <span className="text-red-500">*</span></Label><Input words type="number" placeholder="0.00" value={newPart.price} onChange={(e) => setNewPart(s => ({ ...s, price: e.target.value }))} /></div>
                     </div>
                     <div className="flex justify-end gap-2">
                       <Button variant="outline" size="sm" onClick={() => { setShowNewPart(false); setNewPart({ part_number: '', part_name: '', price: '', category_id: '' }) }}>Cancel</Button>
@@ -2083,14 +2083,14 @@ export default function RepairTrackingPage() {
                             </div>
                             <div className="p-3 space-y-2">
                               {block.debit.map((entry, i) => (
-                                <div key={i} className="flex gap-2 items-center">
+                                <div key={i} className="amount-row flex gap-2 items-center">
                                   <div className="flex-[3] min-w-0">
                                     <SearchableSelect value={entry.ledger_id} displayLabel={entry.ledger_name}
                                       onChange={v => { const nm = ledgerList.find((l: any) => String(l.id) === v)?.temple_name || ''; setEditStageBlocks(bs => bs.map((b, bi) => bi !== bIdx ? b : { ...b, debit: b.debit.map((e, ei) => ei !== i ? e : { ...e, ledger_id: v, ledger_name: nm }) })) }}
                                       options={ledgerOptions} placeholder="Select Ledger" onReload={() => reloadLedgers()} reloading={loadingLedgers} />
                                   </div>
                                   <div className="flex-[2] min-w-0">
-                                    <Input type="number" placeholder="Amount" value={entry.amount}
+                                    <Input words type="number" placeholder="Amount" value={entry.amount}
                                       onChange={e => setEditStageBlocks(bs => bs.map((b, bi) => bi !== bIdx ? b : { ...b, debit: b.debit.map((en, ei) => ei !== i ? en : { ...en, amount: e.target.value }) }))} />
                                   </div>
                                   {block.debit.length > 1 && (
@@ -2108,14 +2108,14 @@ export default function RepairTrackingPage() {
                             </div>
                             <div className="p-3 space-y-2">
                               {block.credit.map((entry, i) => (
-                                <div key={i} className="flex gap-2 items-center">
+                                <div key={i} className="amount-row flex gap-2 items-center">
                                   <div className="flex-[3] min-w-0">
                                     <SearchableSelect value={entry.ledger_id} displayLabel={entry.ledger_name}
                                       onChange={v => { const nm = ledgerList.find((l: any) => String(l.id) === v)?.temple_name || ''; setEditStageBlocks(bs => bs.map((b, bi) => bi !== bIdx ? b : { ...b, credit: b.credit.map((e, ei) => ei !== i ? e : { ...e, ledger_id: v, ledger_name: nm }) })) }}
                                       options={ledgerOptions} placeholder="Select Ledger" onReload={() => reloadLedgers()} reloading={loadingLedgers} />
                                   </div>
                                   <div className="flex-[2] min-w-0">
-                                    <Input type="number" placeholder="Amount" value={entry.amount}
+                                    <Input words type="number" placeholder="Amount" value={entry.amount}
                                       onChange={e => setEditStageBlocks(bs => bs.map((b, bi) => bi !== bIdx ? b : { ...b, credit: b.credit.map((en, ei) => ei !== i ? en : { ...en, amount: e.target.value }) }))} />
                                   </div>
                                   {block.credit.length > 1 && (
@@ -2156,7 +2156,7 @@ export default function RepairTrackingPage() {
                                     <Input type="number" min="1" value={p.qty} onChange={e => setEditStageBlocks(bs => bs.map((b, i) => i !== bIdx ? b : { ...b, parts: b.parts.map((pt, pi) => pi !== pIdx ? pt : { ...pt, qty: e.target.value }) }))} />
                                   </div>
                                   <div className="flex-[1.5] min-w-0">
-                                    <Input type="number" placeholder="0.00" value={p.rate} onChange={e => setEditStageBlocks(bs => bs.map((b, i) => i !== bIdx ? b : { ...b, parts: b.parts.map((pt, pi) => pi !== pIdx ? pt : { ...pt, rate: e.target.value }) }))} />
+                                    <Input words type="number" placeholder="0.00" value={p.rate} onChange={e => setEditStageBlocks(bs => bs.map((b, i) => i !== bIdx ? b : { ...b, parts: b.parts.map((pt, pi) => pi !== pIdx ? pt : { ...pt, rate: e.target.value }) }))} />
                                   </div>
                                   <div className="flex-[1.5] min-w-0">
                                     <Input className="bg-slate-100 font-bold text-right" disabled value={((parseFloat(p.qty) || 0) * (parseFloat(p.rate) || 0)).toLocaleString('en-IN')} />
@@ -2291,14 +2291,14 @@ export default function RepairTrackingPage() {
                             </div>
                             <div className="p-3 space-y-2">
                               {block.debit.map((entry, i) => (
-                                <div key={i} className="flex gap-2 items-center">
+                                <div key={i} className="amount-row flex gap-2 items-center">
                                   <div className="flex-[3] min-w-0">
                                     <SearchableSelect value={entry.ledger_id} displayLabel={entry.ledger_name}
                                       onChange={v => { const nm = ledgerList.find((l: any) => String(l.id) === v)?.temple_name || ''; setFinishVoucherBlocks(bs => bs.map((b, bi) => bi !== bIdx ? b : { ...b, debit: b.debit.map((e, ei) => ei !== i ? e : { ...e, ledger_id: v, ledger_name: nm }) })) }}
                                       options={ledgerOptions} placeholder="Select Ledger" onReload={() => reloadLedgers()} reloading={loadingLedgers} />
                                   </div>
                                   <div className="flex-[2] min-w-0">
-                                    <Input type="number" placeholder="Amount" value={entry.amount}
+                                    <Input words type="number" placeholder="Amount" value={entry.amount}
                                       onChange={e => setFinishVoucherBlocks(bs => bs.map((b, bi) => bi !== bIdx ? b : { ...b, debit: b.debit.map((en, ei) => ei !== i ? en : { ...en, amount: e.target.value }) }))} />
                                   </div>
                                   {block.debit.length > 1 && (
@@ -2316,14 +2316,14 @@ export default function RepairTrackingPage() {
                             </div>
                             <div className="p-3 space-y-2">
                               {block.credit.map((entry, i) => (
-                                <div key={i} className="flex gap-2 items-center">
+                                <div key={i} className="amount-row flex gap-2 items-center">
                                   <div className="flex-[3] min-w-0">
                                     <SearchableSelect value={entry.ledger_id} displayLabel={entry.ledger_name}
                                       onChange={v => { const nm = ledgerList.find((l: any) => String(l.id) === v)?.temple_name || ''; setFinishVoucherBlocks(bs => bs.map((b, bi) => bi !== bIdx ? b : { ...b, credit: b.credit.map((e, ei) => ei !== i ? e : { ...e, ledger_id: v, ledger_name: nm }) })) }}
                                       options={ledgerOptions} placeholder="Select Ledger" onReload={() => reloadLedgers()} reloading={loadingLedgers} />
                                   </div>
                                   <div className="flex-[2] min-w-0">
-                                    <Input type="number" placeholder="Amount" value={entry.amount}
+                                    <Input words type="number" placeholder="Amount" value={entry.amount}
                                       onChange={e => setFinishVoucherBlocks(bs => bs.map((b, bi) => bi !== bIdx ? b : { ...b, credit: b.credit.map((en, ei) => ei !== i ? en : { ...en, amount: e.target.value }) }))} />
                                   </div>
                                   {block.credit.length > 1 && (
@@ -2364,7 +2364,7 @@ export default function RepairTrackingPage() {
                                     <Input type="number" min="1" value={p.qty} onChange={e => setFinishVoucherBlocks(bs => bs.map((b, i) => i !== bIdx ? b : { ...b, parts: b.parts.map((pt, pi) => pi !== pIdx ? pt : { ...pt, qty: e.target.value }) }))} />
                                   </div>
                                   <div className="flex-[1.5] min-w-0">
-                                    <Input type="number" placeholder="0.00" value={p.rate} onChange={e => setFinishVoucherBlocks(bs => bs.map((b, i) => i !== bIdx ? b : { ...b, parts: b.parts.map((pt, pi) => pi !== pIdx ? pt : { ...pt, rate: e.target.value }) }))} />
+                                    <Input words type="number" placeholder="0.00" value={p.rate} onChange={e => setFinishVoucherBlocks(bs => bs.map((b, i) => i !== bIdx ? b : { ...b, parts: b.parts.map((pt, pi) => pi !== pIdx ? pt : { ...pt, rate: e.target.value }) }))} />
                                   </div>
                                   <div className="flex-[1.5] min-w-0">
                                     <Input className="bg-slate-100 font-bold text-right" disabled value={((parseFloat(p.qty) || 0) * (parseFloat(p.rate) || 0)).toLocaleString('en-IN')} />
@@ -2512,14 +2512,14 @@ export default function RepairTrackingPage() {
                             </div>
                             <div className="p-3 space-y-2">
                               {block.debit.map((entry, i) => (
-                                <div key={i} className="flex gap-2 items-center">
+                                <div key={i} className="amount-row flex gap-2 items-center">
                                   <div className="flex-[3] min-w-0">
                                     <SearchableSelect value={entry.ledger_id} displayLabel={entry.ledger_name}
                                       onChange={v => { const nm = ledgerList.find((l: any) => String(l.id) === v)?.temple_name || ''; setApproveVoucherBlocks(bs => bs.map((b, bi) => bi !== bIdx ? b : { ...b, debit: b.debit.map((e, ei) => ei !== i ? e : { ...e, ledger_id: v, ledger_name: nm }) })) }}
                                       options={ledgerOptions} placeholder="Select Ledger" onReload={() => reloadLedgers()} reloading={loadingLedgers} />
                                   </div>
                                   <div className="flex-[2] min-w-0">
-                                    <Input type="number" placeholder="Amount" value={entry.amount}
+                                    <Input words type="number" placeholder="Amount" value={entry.amount}
                                       onChange={e => setApproveVoucherBlocks(bs => bs.map((b, bi) => bi !== bIdx ? b : { ...b, debit: b.debit.map((en, ei) => ei !== i ? en : { ...en, amount: e.target.value }) }))} />
                                   </div>
                                   {block.debit.length > 1 && (
@@ -2537,14 +2537,14 @@ export default function RepairTrackingPage() {
                             </div>
                             <div className="p-3 space-y-2">
                               {block.credit.map((entry, i) => (
-                                <div key={i} className="flex gap-2 items-center">
+                                <div key={i} className="amount-row flex gap-2 items-center">
                                   <div className="flex-[3] min-w-0">
                                     <SearchableSelect value={entry.ledger_id} displayLabel={entry.ledger_name}
                                       onChange={v => { const nm = ledgerList.find((l: any) => String(l.id) === v)?.temple_name || ''; setApproveVoucherBlocks(bs => bs.map((b, bi) => bi !== bIdx ? b : { ...b, credit: b.credit.map((e, ei) => ei !== i ? e : { ...e, ledger_id: v, ledger_name: nm }) })) }}
                                       options={ledgerOptions} placeholder="Select Ledger" onReload={() => reloadLedgers()} reloading={loadingLedgers} />
                                   </div>
                                   <div className="flex-[2] min-w-0">
-                                    <Input type="number" placeholder="Amount" value={entry.amount}
+                                    <Input words type="number" placeholder="Amount" value={entry.amount}
                                       onChange={e => setApproveVoucherBlocks(bs => bs.map((b, bi) => bi !== bIdx ? b : { ...b, credit: b.credit.map((en, ei) => ei !== i ? en : { ...en, amount: e.target.value }) }))} />
                                   </div>
                                   {block.credit.length > 1 && (
@@ -2585,7 +2585,7 @@ export default function RepairTrackingPage() {
                                     <Input type="number" min="1" value={p.qty} onChange={e => setApproveVoucherBlocks(bs => bs.map((b, i) => i !== bIdx ? b : { ...b, parts: b.parts.map((pt, pi) => pi !== pIdx ? pt : { ...pt, qty: e.target.value }) }))} />
                                   </div>
                                   <div className="flex-[1.5] min-w-0">
-                                    <Input type="number" placeholder="0.00" value={p.rate} onChange={e => setApproveVoucherBlocks(bs => bs.map((b, i) => i !== bIdx ? b : { ...b, parts: b.parts.map((pt, pi) => pi !== pIdx ? pt : { ...pt, rate: e.target.value }) }))} />
+                                    <Input words type="number" placeholder="0.00" value={p.rate} onChange={e => setApproveVoucherBlocks(bs => bs.map((b, i) => i !== bIdx ? b : { ...b, parts: b.parts.map((pt, pi) => pi !== pIdx ? pt : { ...pt, rate: e.target.value }) }))} />
                                   </div>
                                   <div className="flex-[1.5] min-w-0">
                                     <Input className="bg-slate-100 font-bold text-right" disabled value={((parseFloat(p.qty) || 0) * (parseFloat(p.rate) || 0)).toLocaleString('en-IN')} />

@@ -829,7 +829,7 @@ export default function RepairEntryPage() {
                               <Input type="number" min="1" value={r.qty} onChange={(e) => updatePartRow(i, 'qty', e.target.value)} />
                             </div>
                             <div className="flex-[1.3] min-w-0">
-                              <Input type="number" placeholder="0.00" value={r.rate} onChange={(e) => updatePartRow(i, 'rate', e.target.value)} />
+                              <Input words type="number" placeholder="0.00" value={r.rate} onChange={(e) => updatePartRow(i, 'rate', e.target.value)} />
                             </div>
                             <div className="flex-[1.3] min-w-0">
                               <Input className="bg-slate-100 font-bold text-right" disabled value={((parseFloat(r.qty) || 0) * (parseFloat(r.rate) || 0)).toLocaleString('en-IN')} />
@@ -900,7 +900,7 @@ export default function RepairEntryPage() {
                           <div>
                             <Label>Price (₹) <span className="text-red-500">*</span></Label>
                             <Input
-                              type="number"
+                              words type="number"
                               placeholder="0.00"
                               value={newPart.price}
                               onChange={(e) => setNewPart(s => ({ ...s, price: e.target.value }))}

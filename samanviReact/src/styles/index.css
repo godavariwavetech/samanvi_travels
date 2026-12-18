@@ -40,3 +40,14 @@ input[type=number] { -moz-appearance: textfield; }
 .scrollbar-thin::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 3px; }
 .scrollbar-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
 .scrollbar-thin::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+/* The decimals of every amount, greyed out (marked by lib/dimDecimals.ts). Faded
+   from the amount's own colour, so it reads on white and on coloured headers. */
+::highlight(amount-decimals) { color: color-mix(in srgb, currentColor 45%, transparent); }
+
+/* A row with an amount box: the words that appear under the amount must not push
+   the boxes and buttons beside it. amount-row-end is for rows with labels. */
+.amount-row:has([data-amount-words]), .amount-row-end:has([data-amount-words]) { align-items: flex-start; }
+.amount-row:has([data-amount-words]) > button { margin-top: 10px; }
+.amount-row-end:has([data-amount-words]) > button, .amount-row-end:has([data-amount-words]) > label, .amount-row-end:has([data-amount-words]) > :not(:has(input, label)):has(> button) { margin-top: 32px; }
+.amount-row-end:has([data-amount-words]) > .amount-row-small { margin-top: 44px; }

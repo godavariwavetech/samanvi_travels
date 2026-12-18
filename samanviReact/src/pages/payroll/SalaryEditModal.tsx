@@ -39,11 +39,11 @@ export function SalaryEditModal({ row, details, saving, onSave, onClose }: {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <Label>Arrears / Bonus (₹)</Label>
-            <Input type="number" min={0} value={form.arrears} onChange={(e) => setForm({ ...form, arrears: e.target.value })} placeholder="0" />
+            <Input words type="number" min={0} value={form.arrears} onChange={(e) => setForm({ ...form, arrears: e.target.value })} placeholder="0" />
           </div>
           <div>
             <Label>Advances / Deductions (₹)</Label>
-            <Input type="number" min={0} value={form.advances} onChange={(e) => setForm({ ...form, advances: e.target.value })} placeholder="0" />
+            <Input words type="number" min={0} value={form.advances} onChange={(e) => setForm({ ...form, advances: e.target.value })} placeholder="0" />
           </div>
           <div className="md:col-span-2">
             <Label>Remarks</Label>

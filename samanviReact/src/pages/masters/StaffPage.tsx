@@ -1315,7 +1315,7 @@ export default function StaffPage() {
             <h3 className="text-base font-bold text-slate-900">Monthly Salary</h3>
             <p className="text-xs text-slate-500 mb-3">{salaryEdit.name} · from {new Date(thisMonth + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })} onward. Earlier months keep their amount.</p>
             <Label>Amount (₹) <span className="text-red-500">*</span></Label>
-            <Input autoFocus inputMode="decimal" value={salaryEdit.amount}
+            <Input words autoFocus inputMode="decimal" value={salaryEdit.amount}
               onChange={(e) => setSalaryEdit((x) => x && ({ ...x, amount: e.target.value.replace(/[^\d.]/g, '').slice(0, 10) }))}
               onKeyDown={(e) => { if (e.key === 'Enter' && salaryEdit.amount !== '') saveSalary(salaryEdit) }} />
             <div className="flex justify-end gap-2 mt-4">

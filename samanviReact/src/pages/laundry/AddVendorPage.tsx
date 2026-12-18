@@ -327,7 +327,7 @@ export default function AddVendorPage() {
               <h3 className="text-xs font-bold text-slate-600 uppercase">Product Rates</h3>
               <span className="text-sm font-bold text-teal-700">Total: ₹{formatAmount(grandTotal)}</span>
             </div>
-            <div className="grid grid-cols-12 gap-3 items-end">
+            <div className="amount-row-end grid grid-cols-12 gap-3 items-end">
               <div className="col-span-6">
                 <Label>Choose Product Name <Req /></Label>
                 <SearchableSelect placeholder="Select Product"
@@ -338,7 +338,7 @@ export default function AddVendorPage() {
               </div>
               <div className="col-span-4">
                 <Label>Rate (₹) <Req /></Label>
-                <Input type="number" step="0.01" placeholder="Enter rate" value={draft.amount}
+                <Input words type="number" step="0.01" placeholder="Enter rate" value={draft.amount}
                   onChange={(e) => setDraft({ ...draft, amount: e.target.value })} />
               </div>
               <div className="col-span-2">
@@ -369,7 +369,7 @@ export default function AddVendorPage() {
                       {/* The rate is edited right here rather than by removing and
                           re-adding the product; the Total above follows as it is typed. */}
                       <td className="p-2 text-right">
-                        <Input type="number" step="0.01" min="0" value={p.d_test_amount} className="w-32 ml-auto text-right"
+                        <Input words type="number" step="0.01" min="0" value={p.d_test_amount} className="w-32 ml-auto text-right"
                           onChange={(e) => setProducts(products.map((row, idx) => (idx === i ? { ...row, d_test_amount: e.target.value } : row)))} />
                       </td>
                       <td className="p-2 text-right">

@@ -402,7 +402,7 @@ export default function TyreInventoryPage() {
                     />
                   </div>
                   <div><Label>Purchase Date</Label><DateField max={today} value={form.purchase_date} onChange={f('purchase_date')} /></div>
-                  <div><Label>Cost (₹)</Label><Input type="number" value={form.cost} onChange={handleCostChange} /></div>
+                  <div><Label>Cost (₹)</Label><Input words type="number" value={form.cost} onChange={handleCostChange} /></div>
                   <div><Label>Status</Label>
                     <Select value={form.status} onChange={f('status')}>
                       {STATUSES.map((s) => <option key={s}>{s}</option>)}
@@ -416,7 +416,7 @@ export default function TyreInventoryPage() {
                   <div className="max-w-xs"><Label>Purchase Date</Label><DateField max={today} value={form.purchase_date} onChange={f('purchase_date')} /></div>
 
                   <div className="mt-5 pt-5 border-t border-slate-100">
-                  <div className="flex flex-wrap items-end gap-4 mb-3">
+                  <div className="amount-row-end flex flex-wrap items-end gap-4 mb-3">
                     <div className="w-32">
                       <Label>Quantity</Label>
                       <Input type="number" min={1} max={200} value={tyreRows.length} onChange={handleQuantityChange} />
@@ -428,7 +428,7 @@ export default function TyreInventoryPage() {
                     {sameCost && (
                       <div className="w-40">
                         <Label>Cost (₹)</Label>
-                        <Input type="number" value={form.cost} onChange={handleCostChange} />
+                        <Input words type="number" value={form.cost} onChange={handleCostChange} />
                       </div>
                     )}
                   </div>
@@ -465,7 +465,7 @@ export default function TyreInventoryPage() {
                             placeholder="Size" onReload={() => reloadSizes()} reloading={loadingSizes} />
                         </div>
                         <div className="flex-[1.2] min-w-0">
-                          <Input type="number" placeholder="Cost" disabled={sameCost} value={sameCost ? form.cost : row.cost}
+                          <Input words type="number" placeholder="Cost" disabled={sameCost} value={sameCost ? form.cost : row.cost}
                             onChange={(e) => setTyreRows((rows) => rows.map((r, ri) => ri !== i ? r : { ...r, cost: e.target.value }))} />
                         </div>
                         <div className="flex-[1.5] min-w-0">
@@ -504,7 +504,7 @@ export default function TyreInventoryPage() {
                         </div>
                         <div className="p-3 space-y-2">
                           {debit.map((entry, i) => (
-                            <div key={i} className="flex gap-2 items-center">
+                            <div key={i} className="amount-row flex gap-2 items-center">
                               <div className="flex-[3] min-w-0">
                                 <SearchableSelect value={entry.ledger_id} displayLabel={entry.ledger_name}
                                   onChange={v => { const nm = ledgerList.find((l: any) => String(l.id) === v)?.temple_name || ''; setDebit(rows => rows.map((r, ri) => ri !== i ? r : { ...r, ledger_id: v, ledger_name: nm })) }}
@@ -512,7 +512,7 @@ export default function TyreInventoryPage() {
                                   options={ledgerOptions} placeholder="Select Ledger" onReload={() => reloadLedgers()} reloading={loadingLedgers} />
                               </div>
                               <div className="flex-[2] min-w-0">
-                                <Input type="number" placeholder={autoLedgerAmount ? 'Auto (tyre cost)' : 'Amount'} disabled={autoLedgerAmount}
+                                <Input words type="number" placeholder={autoLedgerAmount ? 'Auto (tyre cost)' : 'Amount'} disabled={autoLedgerAmount}
                                   value={autoLedgerAmount ? (tyreRows.length === 1 ? (sameCost ? form.cost : tyreRows[0].cost) : '') : entry.amount}
                                   onChange={e => setDebit(rows => rows.map((r, ri) => ri !== i ? r : { ...r, amount: e.target.value }))} />
                               </div>
@@ -531,7 +531,7 @@ export default function TyreInventoryPage() {
                         </div>
                         <div className="p-3 space-y-2">
                           {credit.map((entry, i) => (
-                            <div key={i} className="flex gap-2 items-center">
+                            <div key={i} className="amount-row flex gap-2 items-center">
                               <div className="flex-[3] min-w-0">
                                 <SearchableSelect value={entry.ledger_id} displayLabel={entry.ledger_name}
                                   onChange={v => { const nm = ledgerList.find((l: any) => String(l.id) === v)?.temple_name || ''; setCredit(rows => rows.map((r, ri) => ri !== i ? r : { ...r, ledger_id: v, ledger_name: nm })) }}
@@ -539,7 +539,7 @@ export default function TyreInventoryPage() {
                                   options={ledgerOptions} placeholder="Select Ledger" onReload={() => reloadLedgers()} reloading={loadingLedgers} />
                               </div>
                               <div className="flex-[2] min-w-0">
-                                <Input type="number" placeholder={autoLedgerAmount ? 'Auto (tyre cost)' : 'Amount'} disabled={autoLedgerAmount}
+                                <Input words type="number" placeholder={autoLedgerAmount ? 'Auto (tyre cost)' : 'Amount'} disabled={autoLedgerAmount}
                                   value={autoLedgerAmount ? (tyreRows.length === 1 ? (sameCost ? form.cost : tyreRows[0].cost) : '') : entry.amount}
                                   onChange={e => setCredit(rows => rows.map((r, ri) => ri !== i ? r : { ...r, amount: e.target.value }))} />
                               </div>

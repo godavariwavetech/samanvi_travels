@@ -499,7 +499,7 @@ export default function ServiceNoPage() {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
                   <div>
                     <Label>Halt Beta (₹) <span className="text-red-500">*</span></Label>
-                    <Input type="number" placeholder="Enter halt beta" value={haltBeta}
+                    <Input words type="number" placeholder="Enter halt beta" value={haltBeta}
                       onChange={(e) => setHaltBeta(e.target.value)} />
                     <p className="text-[11px] text-slate-400 mt-1.5">
                       Paid to each assigned crew member when a service is marked
@@ -604,21 +604,21 @@ export default function ServiceNoPage() {
                   <div><Label>End Boarding Time</Label>
                     <Input type="time" value={form.end_boarding_time} onChange={set('end_boarding_time')} /></div>
                   <div><Label>Parking Amount <span className="text-red-500">*</span></Label>
-                    <Input type="number" placeholder="Enter parking amount" value={form.parkingAmount} onChange={set('parkingAmount')} /></div>
+                    <Input words type="number" placeholder="Enter parking amount" value={form.parkingAmount} onChange={set('parkingAmount')} /></div>
                   <div><Label>Driver One Beta <span className="text-red-500">*</span></Label>
-                    <Input type="number" placeholder="Enter driver one beta" value={form.driverOneBeta} onChange={set('driverOneBeta')} /></div>
+                    <Input words type="number" placeholder="Enter driver one beta" value={form.driverOneBeta} onChange={set('driverOneBeta')} /></div>
                   <div><Label>Driver Two Beta <span className="text-red-500">*</span></Label>
-                    <Input type="number" placeholder="Enter driver two beta" value={form.driverTwoBeta} onChange={set('driverTwoBeta')} /></div>
+                    <Input words type="number" placeholder="Enter driver two beta" value={form.driverTwoBeta} onChange={set('driverTwoBeta')} /></div>
                   <div><Label>Helper Beta <span className="text-red-500">*</span></Label>
-                    <Input type="number" placeholder="Enter helper beta" value={form.helperBeta} onChange={set('helperBeta')} /></div>
+                    <Input words type="number" placeholder="Enter helper beta" value={form.helperBeta} onChange={set('helperBeta')} /></div>
                   <div><Label>Conductor Beta <span className="text-red-500">*</span></Label>
-                    <Input type="number" placeholder="Enter conductor beta" value={form.conductorBeta} onChange={set('conductorBeta')} /></div>
+                    <Input words type="number" placeholder="Enter conductor beta" value={form.conductorBeta} onChange={set('conductorBeta')} /></div>
                   <div><Label>Distance <span className="text-red-500">*</span></Label>
                     <Input type="number" placeholder="Enter distance" value={form.distance} onChange={set('distance')} /></div>
                   <div><Label>OPT-Driver Salary</Label>
-                    <Input type="number" placeholder="Enter opt-driver salary" value={form.optDriverSalary} onChange={set('optDriverSalary')} /></div>
+                    <Input words type="number" placeholder="Enter opt-driver salary" value={form.optDriverSalary} onChange={set('optDriverSalary')} /></div>
                   <div><Label>OPT-Helper Salary</Label>
-                    <Input type="number" placeholder="Enter opt-helper salary" value={form.optHelperSalary} onChange={set('optHelperSalary')} /></div>
+                    <Input words type="number" placeholder="Enter opt-helper salary" value={form.optHelperSalary} onChange={set('optHelperSalary')} /></div>
                   <div className="md:col-span-3"><Label>Remarks</Label>
                     <textarea rows={3} placeholder="Enter Remarks" value={form.remarks} onChange={set('remarks')}
                       className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 resize-none" /></div>

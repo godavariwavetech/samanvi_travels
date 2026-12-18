@@ -52,13 +52,13 @@ export default function SalaryPaymentPage() {
                   <div><Label>Role / Branch</Label><Input disabled value="Loading…" className="bg-slate-100" /></div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
-                  <div><Label>Basic Salary (₹)</Label><Input type="number" value={debit.basic} onChange={(e) => setDebit({ ...debit, basic: e.target.value })} /></div>
-                  <div><Label>Incentive (₹)</Label><Input type="number" value={debit.incentive} onChange={(e) => setDebit({ ...debit, incentive: e.target.value })} /></div>
+                  <div><Label>Basic Salary (₹)</Label><Input words type="number" value={debit.basic} onChange={(e) => setDebit({ ...debit, basic: e.target.value })} /></div>
+                  <div><Label>Incentive (₹)</Label><Input words type="number" value={debit.incentive} onChange={(e) => setDebit({ ...debit, incentive: e.target.value })} /></div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
-                  <div><Label>Advance Deduction (₹)</Label><Input type="number" value={debit.advance} onChange={(e) => setDebit({ ...debit, advance: e.target.value })} /></div>
+                  <div><Label>Advance Deduction (₹)</Label><Input words type="number" value={debit.advance} onChange={(e) => setDebit({ ...debit, advance: e.target.value })} /></div>
                   <div><Label>Net Salary</Label>
-                    <Input disabled value={`₹ ${net.toLocaleString('en-IN')}`}
+                    <Input words disabled value={`₹ ${net.toLocaleString('en-IN')}`}
                       className={`font-bold text-lg ${net >= 0 ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-red-900'}`} />
                   </div>
                 </div>

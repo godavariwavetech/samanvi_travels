@@ -136,7 +136,7 @@ export function LedgerLines<L extends LedgerLike>({ side, rows, onChange, ledger
       </div>
       <div className="p-3 space-y-2">
         {lines.map((row, i) => (
-          <div key={i} className="flex gap-2 items-center">
+          <div key={i} className="amount-row flex gap-2 items-center">
             <div className="flex-[3] min-w-0">
               <SearchableSelect
                 value={row.ledger ? String(row.ledger.id) : ''}
@@ -146,7 +146,7 @@ export function LedgerLines<L extends LedgerLike>({ side, rows, onChange, ledger
               />
             </div>
             <div className="flex-[2] min-w-0">
-              <Input type="number" placeholder="Amount" value={row.amount}
+              <Input words type="number" placeholder="Amount" value={row.amount}
                 onChange={(e) => onChange(lines.map((r, idx) => (idx === i ? { ...r, amount: e.target.value, auto: false } : r)))} />
             </div>
             {lines.length > 1 && (

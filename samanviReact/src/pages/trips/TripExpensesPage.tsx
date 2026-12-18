@@ -844,7 +844,7 @@ export default function TripExpensesPage() {
         <div className="mt-2">
           <Label>{isHalt ? 'Halt ' : ''}Beta (₹) {filled && <span className="text-red-500">*</span>}</Label>
           {/* No name, no beta: the box is shut until someone is picked for the seat. */}
-          <Input type="number" value={filled ? String(form[f.beta] ?? '') : ''} disabled={!filled}
+          <Input words type="number" value={filled ? String(form[f.beta] ?? '') : ''} disabled={!filled}
             placeholder={filled ? '' : '—'}
             onChange={(e) => setForm((prev) => ({ ...prev, [f.beta]: e.target.value }))} />
         </div>
@@ -854,7 +854,7 @@ export default function TripExpensesPage() {
         {f.salary && isOptingRole(seat) && (
           <div className="mt-2">
             <Label>Opting Salary (₹) <span className="text-red-500">*</span></Label>
-            <Input type="number" value={String(form[f.salary] ?? '')}
+            <Input words type="number" value={String(form[f.salary] ?? '')}
               onChange={(e) => setForm((prev) => ({ ...prev, [f.salary as string]: e.target.value }))} />
           </div>
         )}
@@ -2273,10 +2273,10 @@ export default function TripExpensesPage() {
                       </button>
                     </div>
                     {otherRows.map((r, i) => (
-                      <div key={i} className="flex items-center gap-2">
+                      <div key={i} className="amount-row flex items-center gap-2">
                         <Input className="flex-1" placeholder="Description (e.g. Toll)" value={r.label}
                           onChange={(e) => setOtherRows((rs) => rs.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />
-                        <Input className="w-36" type="number" placeholder="Amount (₹)" value={r.amount}
+                        <Input className="w-36" words type="number" placeholder="Amount (₹)" value={r.amount}
                           onChange={(e) => applyOtherRows(otherRows.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} />
                         <button type="button" title="Remove" onClick={() => applyOtherRows(otherRows.filter((_, j) => j !== i))}
                           className="p-1.5 text-slate-400 hover:text-red-500"><MinusCircle className="w-5 h-5" /></button>
@@ -2343,7 +2343,7 @@ export default function TripExpensesPage() {
                       </div>
                       <div className="p-3 space-y-2">
                         {debitRows.map((row, i) => (
-                          <div key={i} className="flex gap-2 items-center">
+                          <div key={i} className="amount-row flex gap-2 items-center">
                             <div className="flex-[3] min-w-0">
                               <SearchableSelect
                                 value={row.ledger ? String(row.ledger.ledger_id) : ''}
@@ -2352,7 +2352,7 @@ export default function TripExpensesPage() {
                               />
                             </div>
                             <div className="flex-[2] min-w-0">
-                              <Input type="number" placeholder="Amount" value={row.amount} onChange={(e) => setDebitRows((rs) => rs.map((r, idx) => idx === i ? { ...r, amount: e.target.value } : r))} />
+                              <Input words type="number" placeholder="Amount" value={row.amount} onChange={(e) => setDebitRows((rs) => rs.map((r, idx) => idx === i ? { ...r, amount: e.target.value } : r))} />
                             </div>
                             <button
                               onClick={() => { setNewLedgerFor({ side: 'debit', index: i }); setNewLedgerName(''); setNewLedgerParentId('') }}
@@ -2379,7 +2379,7 @@ export default function TripExpensesPage() {
                       </div>
                       <div className="p-3 space-y-2">
                         {creditRows.map((row, i) => (
-                          <div key={i} className="flex gap-2 items-center">
+                          <div key={i} className="amount-row flex gap-2 items-center">
                             <div className="flex-[3] min-w-0">
                               <SearchableSelect
                                 value={row.ledger ? String(row.ledger.ledger_id) : ''}
@@ -2395,7 +2395,7 @@ export default function TripExpensesPage() {
                               ) : null}
                             </div>
                             <div className="flex-[2] min-w-0">
-                              <Input type="number" placeholder="Amount" value={row.amount} onChange={(e) => setCreditRows((rs) => rs.map((r, idx) => idx === i ? { ...r, amount: e.target.value } : r))} />
+                              <Input words type="number" placeholder="Amount" value={row.amount} onChange={(e) => setCreditRows((rs) => rs.map((r, idx) => idx === i ? { ...r, amount: e.target.value } : r))} />
                             </div>
                             <button
                               onClick={() => { setNewLedgerFor({ side: 'credit', index: i }); setNewLedgerName(''); setNewLedgerParentId('') }}

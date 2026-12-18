@@ -6,6 +6,7 @@ import { ArrowLeft, RefreshCw, Send, Plus, Trash2, X, History, Search, ChevronDo
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { GlassCard, Button, Input, Label, PageHeader, FYSelector, DualScrollTable, ExportMenu, LedgerGroupTag, useLedgerGroupOf, DateRangePicker, DateField, askDelete } from '@/components/shared'
+import { AmountWords } from '@/components/shared/AmountWords'
 import ActivityHistory from '@/components/shared/ActivityHistory'
 import { accountingService } from '@/services/accounting.service'
 import { mastersService } from '@/services/masters.service'
@@ -2096,7 +2097,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
                               placeholder="Payment"
                               style={{ border: 'none', background: 'transparent' }}
                               className="w-28 h-8 px-2 text-right text-sm focus:outline-none tabular-nums"
-                            />
+                            /><AmountWords value={row.temppayment} className="text-right" />
                           </td>
                           <td className={`px-3 py-3 border-b border-slate-100 text-right font-bold tabular-nums text-sm ${(row.tempbalance ?? 0) < 0 ? 'text-red-500' : 'text-slate-800'}`}>
                             {fmtAmt(row.tempbalance ?? 0)}
@@ -2299,12 +2300,12 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
                       onRefresh={() => refetchExpenseLedgers()}
                       refreshing={expenseLedgersFetching}
                     />
-                    <input
+                    <div className="w-28 flex-shrink-0"><input
                       type="number" min="0" step="0.01" placeholder="Amount"
                       value={creditAddForm.amount}
                       onChange={e => setCreditAddForm(f => ({ ...f, amount: e.target.value }))}
-                      className="w-28 h-9 px-3 text-right text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                    />
+                      className="w-full h-9 px-3 text-right text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                    /><AmountWords value={creditAddForm.amount} className="text-right" /></div>
                     <button
                       onClick={addCreditEntry}
                       className="h-9 w-9 flex items-center justify-center rounded-xl bg-emerald-500 text-white hover:bg-emerald-600 transition-colors flex-shrink-0"
@@ -2344,14 +2345,14 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
                                 </td>
                                 <td className="px-3 py-2 text-xs text-right tabular-nums text-slate-800">
                                   {isEditing ? (
-                                    <input
+                                    <><input
                                       type="number" min="0" step="0.01"
                                       value={editingCreditForm.amount}
                                       onChange={e => setEditingCreditForm(f => ({ ...f, amount: e.target.value }))}
                                       onWheel={e => e.currentTarget.blur()}
                                       className="w-28 px-2 py-0.5 text-right text-xs rounded border border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
                                       autoFocus
-                                    />
+                                    /><AmountWords value={editingCreditForm.amount} className="text-right" /></>
                                   ) : `₹${fmtAmt(c.amount)}`}
                                 </td>
                                 <td className="px-3 py-2 text-center">

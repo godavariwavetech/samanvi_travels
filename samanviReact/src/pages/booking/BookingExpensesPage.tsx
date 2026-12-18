@@ -54,7 +54,7 @@ export default function BookingExpensesPage() {
             </div>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-5">
               <div><Label>Source Name *</Label><Input placeholder="e.g. Charter, Luggage etc." value={form.source_name} onChange={f('source_name')} /></div>
-              <div><Label>Amount (₹)</Label><Input type="number" value={form.amount} onChange={f('amount')} /></div>
+              <div><Label>Amount (₹)</Label><Input words type="number" value={form.amount} onChange={f('amount')} /></div>
               <div><Label>Date</Label><DateField max={today} value={form.date} onChange={f('date')} /></div>
               <div><Label>Remarks</Label><Input value={form.remarks} onChange={f('remarks')} /></div>
             </div>

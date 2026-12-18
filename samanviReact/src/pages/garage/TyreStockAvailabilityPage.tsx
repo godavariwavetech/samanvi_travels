@@ -221,7 +221,7 @@ export default function TyreStockAvailabilityPage() {
                       onReload={() => reloadLedgers()}
                       reloading={loadingLedgers}
                     /></div>
-                  <div><Label>Amount (₹)</Label><Input type="number" value={ledgerAmount} onChange={(e) => setLedgerAmount(e.target.value)} /></div>
+                  <div><Label>Amount (₹)</Label><Input words type="number" value={ledgerAmount} onChange={(e) => setLedgerAmount(e.target.value)} /></div>
                 </div>
               </div>
             </div>

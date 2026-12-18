@@ -109,7 +109,7 @@ function SparePartsMaster() {
     <>
       <div ref={formRef}>
       <GlassCard className="p-6" colorBar="bg-gradient-to-r from-amber-500 to-orange-500">
-        <div className="flex items-end gap-4 flex-wrap">
+        <div className="amount-row-end flex items-end gap-4 flex-wrap">
           <div><Label>Number</Label><Input placeholder="e.g. PRT-001" value={form.part_number} onChange={f('part_number')} className="w-36" /></div>
           <div className="flex-1 min-w-[180px]"><Label>Name <span className="text-red-500">*</span></Label><Input placeholder="e.g. Engine Oil" value={form.part_name} onChange={f('part_name')} /></div>
           <div className="w-48">
@@ -123,7 +123,7 @@ function SparePartsMaster() {
               reloading={loadingCats}
             />
           </div>
-          <div><Label>Cost (₹)</Label><Input type="number" placeholder="0" value={form.price} onChange={f('price')} className="w-28" /></div>
+          <div><Label>Cost (₹)</Label><Input words type="number" placeholder="0" value={form.price} onChange={f('price')} className="w-28" /></div>
           {editReason.field}
           <Button onClick={() => { if (!editReason.check()) return; save() }} disabled={isPending || !canSave || !editReason.ok}>
             <Save className="w-4 h-4" />{isPending ? 'Saving…' : editId ? 'Update' : 'Submit'}
@@ -207,7 +207,7 @@ function SparePartsMaster() {
               <div>
                 <Label>New Cost (₹) <span className="text-red-500">*</span></Label>
                 <Input
-                  type="number"
+                  words type="number"
                   autoFocus
                   placeholder="Enter new cost"
                   value={priceModal.newPrice}

@@ -203,7 +203,9 @@ export const router = createBrowserRouter([
       { path: 'payroll/payment', element: <SalaryPaymentPage /> },
       { path: 'payroll/statement', element: <SalaryStatementPage /> },
       { path: 'payroll/generation', element: <SalaryGenerationPage /> },
-      { path: 'payroll/monthly', element: <MonthlySalaryPage /> },
+      { path: 'payroll/monthly', element: <Navigate to="/payroll/monthly/staff" replace /> },
+      { path: 'payroll/monthly/staff', element: <MonthlySalaryPage key="staff" group="staff" /> },
+      { path: 'payroll/monthly/van-drivers', element: <MonthlySalaryPage key="driver" group="driver" /> },
       { path: 'payroll/attendance', element: <StaffAttendancePage /> },
       { path: 'payroll/report', element: <SalaryReportPage /> },
 

@@ -135,7 +135,13 @@ const NAV_ITEMS: NavItem[] = [
     children: [
       { label: 'Staff Attendance',  path: '/payroll/attendance' },
       { label: 'Salary Generation', path: '/payroll/generation' },
-      { label: 'Monthly Salaries',  path: '/payroll/monthly' },
+      {
+        label: 'Monthly Salaries',
+        children: [
+          { label: 'Staff',       path: '/payroll/monthly/staff' },
+          { label: 'Van Drivers', path: '/payroll/monthly/van-drivers' },
+        ],
+      },
       { label: 'Salary Report',     path: '/payroll/report' },
       { label: 'Salary Payment',    path: '/payroll/payment' },
       { label: 'Salary Statement',  path: '/payroll/statement' },

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
-import { AlertTriangle, Bell, CalendarDays, FileCheck2, HardHat, RefreshCw, Truck, Users, Wallet, X } from 'lucide-react'
+import { AlertTriangle, Bell, CalendarDays, FileCheck2, RefreshCw, Truck, Users, X } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { GlassCard, Button, Select, Label, Input, DataTable, Badge, PageHeader, FormModal, TopNavTabs } from '@/components/shared'
@@ -14,7 +14,8 @@ import { SalaryVouchers, useSalaryVouchers } from './SalaryVouchers'
 import { calendarMonth, recentMonths, salaryFromNote } from '@/lib/payPeriod'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
-// Pay Roll > Monthly Salaries: staff and van drivers (VD), paid a monthly
+// Pay Roll > Monthly Salaries > Staff and > Van Drivers: one page each, with its
+// own columns (trips only matter for van drivers). Both are paid a monthly
 // salary on attendance by calendar month - unlike bus drivers and helpers, who
 // are paid per duty on Salary Generation. The server works every figure out
 // (models/monthlySalaryModel.js): a van driver's present day is a full day only
@@ -23,10 +24,13 @@ import { formatDate, formatDateTime } from '@/lib/utils'
 const rupees = (v: unknown) => `₹${Number(v ?? 0).toLocaleString('en-IN')}`
 const money = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0 }
 const personKey = (r: any) => `${r.person_type}|${r.person_id}`
-const roleLabel = (r: any) => r.person_type === 'driver' ? 'Van Driver' : r.person_type === 'helper' ? 'Helper' : 'Staff'
-const roleBadge = (v: unknown) => <Badge variant={v === 'Van Driver' ? 'teal' : v === 'Helper' ? 'purple' : 'slate'}>{String(v)}</Badge>
-// The attendance key of a person: 12 (staff), d12 (driver), h12 (helper).
-const staffIdOf = (r: any) => (r.person_type === 'driver' ? 'd' : r.person_type === 'helper' ? 'h' : '') + String(r.person_id)
+type Group = 'staff' | 'driver'
+const GROUPS = {
+  staff: { label: 'Staff', path: '/payroll/monthly/staff', icon: Users, color: 'from-blue-500 to-indigo-500' },
+  driver: { label: 'Van Drivers', path: '/payroll/monthly/van-drivers', icon: Truck, color: 'from-teal-400 to-cyan-500' },
+}
+// The attendance key of a person: 12 (staff), d12 (driver).
+const staffIdOf = (r: any) => (r.person_type === 'driver' ? 'd' : '') + String(r.person_id)
 const sumOf = (rows: any[], key: string) => rows.reduce((s, r) => s + (Number(r[key]) || 0), 0)
 const dash = <span className="text-slate-300">—</span>
 const monthLabel = (key: string) => { const [y, m] = key.split('-').map(Number); return y && m ? calendarMonth(y, m).label : key }
@@ -81,11 +85,14 @@ function DaysModal({ row, month, onClose }: { row: any; month: string; onClose: 
   )
 }
 
-export default function MonthlySalaryPage() {
+export default function MonthlySalaryPage({ group }: { group: Group }) {
+  const van = group === 'driver'
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const months = useMemo(recentMonths, [])
-  const [month, setMonth] = useState(months[0].key)
-  const [group, setGroup] = useState('')
+  // Switching between Staff and Van Drivers keeps the month.
+  const cameWith = useLocation().state?.month
+  const [month, setMonth] = useState<string>(months.some((m) => m.key === cameWith) ? cameWith : months[0].key)
   const [tab, setTab] = useState(SHEET)
   const [inputs, setInputs] = useState<Record<string, Inputs>>({})
   const [salaryEdits, setSalaryEdits] = useState<Record<string, string>>({})
@@ -105,11 +112,10 @@ export default function MonthlySalaryPage() {
     queryFn: () => payrollService.getGeneratedSalaries({ pay_type: 'monthly' }),
     staleTime: 0,
   })
-  const inGroup = (r: any) => !group || r.person_type === group
-  const generated: any[] = useMemo(() => (genRes?.data ?? []).map((r: any) => ({
-    ...r, role_label: roleLabel(r), voucher_label: r.voucher_status === null || r.voucher_status === undefined ? '' : `${r.c_number} · ${['Pending approval', 'Approved', 'Rejected'][Number(r.voucher_status)] ?? ''}`, change_status: r.needs_attention ? 'Changed' : 'No change',
-  })), [genRes])
-  const payments = generated.filter((r) => r.period === month && inGroup(r))
+  const generated: any[] = useMemo(() => (genRes?.data ?? []).filter((r: any) => r.person_type === group).map((r: any) => ({
+    ...r, voucher_label: r.voucher_status === null || r.voucher_status === undefined ? '' : `${r.c_number} · ${['Pending approval', 'Approved', 'Rejected'][Number(r.voucher_status)] ?? ''}`, change_status: r.needs_attention ? 'Changed' : 'No change',
+  })), [genRes, group])
+  const payments = generated.filter((r) => r.period === month)
   const generatedRef = useMemo(() => {
     const out: Record<string, string> = {}
     generated.filter((g) => g.period === month).forEach((g) => { out[personKey(g)] = g.c_number ? `Generated ${g.c_number}` : 'In Salary Payments' })
@@ -119,9 +125,11 @@ export default function MonthlySalaryPage() {
   const allRows: any[] = (sheetRes?.data ?? []).map((r: any) => {
     const inp = inputs[personKey(r)] ?? blank
     const arrears = money(inp.arrears), advances = money(inp.advances)
-    return { ...r, role_label: roleLabel(r), arrears, advances, final_amount: money(Number(r.amount) + arrears - advances) }
+    return { ...r, arrears, advances, final_amount: money(Number(r.amount) + arrears - advances) }
   })
-  const rows = allRows.filter(inGroup)
+  const rows = allRows.filter((r) => r.person_type === group)
+  // Helpers are paid per duty on Salary Generation; one switched to attendance is on neither list.
+  const helpers = allRows.filter((r) => r.person_type === 'helper')
   const pendingTrips = sumOf(rows, 'pending_trips'), unmarkedTrips = sumOf(rows, 'unmarked_trips')
   const perDay = rows.find((r) => r.person_type === 'driver')?.trips_per_day ?? 4
   const daysInMonth = rows[0]?.days_in_month ?? 0
@@ -152,7 +160,8 @@ export default function MonthlySalaryPage() {
     setSalaryEdits((prev) => { const next = { ...prev }; delete next[key]; return next })
   }
 
-  const { vouchers, loading: vouchersLoading } = useSalaryVouchers('monthly')
+  const { vouchers: allVouchers, loading: vouchersLoading } = useSalaryVouchers('monthly')
+  const vouchers = allVouchers.filter((v) => (v.salaries as any[]).some((s) => s.person_type === group))
   const [postPicked, setPostPicked] = useState<any[]>([])
   // The ticked payments as they stand now (an edit after ticking included).
   const [showDone, setShowDone] = useState(false)
@@ -209,7 +218,7 @@ export default function MonthlySalaryPage() {
     onError: () => toast.error('Server error'),
   })
   const amountBox = (field: 'arrears' | 'advances') => (_v: unknown, r: any) => generatedRef[personKey(r)] ? dash : (
-    <Input type="number" min={0} className="h-9 w-28 text-right" placeholder="0"
+    <Input words type="number" min={0} className="h-9 w-28 text-right" placeholder="0"
       value={inputs[personKey(r)]?.[field] ?? ''} onChange={(e) => setInput(personKey(r), field, e.target.value)} />
   )
   const sheetColumns: Column[] = [
@@ -225,13 +234,12 @@ export default function MonthlySalaryPage() {
         </span>
       ),
     },
-    { label: 'Role', key: 'role_label', filterable: true, render: roleBadge },
-    { label: 'Designation', key: 'designation', filterable: true, render: (v) => v ? String(v) : dash },
+    ...(van ? [] : [{ label: 'Designation', key: 'designation', filterable: true, render: (v) => v ? String(v) : dash }] as Column[]),
     {
       label: 'Monthly Salary (₹)', key: 'monthly_salary', align: 'right',
       render: (v, r: any) => (
         <div className="inline-flex flex-col items-end">
-          <Input type="number" min={0} className={`h-9 w-28 text-right ${Number(v) > 0 ? '' : 'border-amber-400'}`} placeholder="Set salary"
+          <Input words type="number" min={0} className={`h-9 w-28 text-right ${Number(v) > 0 ? '' : 'border-amber-400'}`} placeholder="Set salary"
             value={salaryEdits[personKey(r)] ?? String(Number(v) || '')}
             onChange={(e) => setSalaryEdits((prev) => ({ ...prev, [personKey(r)]: e.target.value }))}
             onBlur={() => commitSalary(r)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
@@ -242,9 +250,11 @@ export default function MonthlySalaryPage() {
     { label: 'Days Present', key: 'present_days', align: 'center', filterable: true, render: count('text-emerald-700') },
     { label: 'Leaves', key: 'absent_days', align: 'center', filterable: true, render: count('text-red-600') },
     { label: 'Not Marked', key: 'not_marked', align: 'center', filterable: true, render: count('text-amber-600') },
+    ...(van ? [
     { label: 'Trips Done / Needed', key: 'trips', align: 'center', render: (v, r: any) => <div>{tripsCell(v, r.target_trips)}{r.monthly_target_trips ? <div className="text-[10px] text-slate-400 whitespace-nowrap">monthly target</div> : null}</div> },
-    { label: 'Short Days', key: 'short_days', align: 'center', filterable: true, render: (v, r: any) => r.person_type === 'driver' ? count('text-red-600')(v) : dash },
-    { label: 'Halts', key: 'halts', align: 'center', filterable: true, render: (v, r: any) => r.person_type === 'driver' ? count('text-amber-600')(v) : dash },
+    { label: 'Short Days', key: 'short_days', align: 'center', filterable: true, render: count('text-red-600') },
+    { label: 'Halts', key: 'halts', align: 'center', filterable: true, render: count('text-amber-600') },
+    ] as Column[] : []),
     { label: 'Paid Days', key: 'paid_days', align: 'center', render: (v) => <span className="font-bold text-slate-800">{String(v)}</span> },
     { label: 'Salary Earned (₹)', key: 'amount', align: 'right', render: (v) => <span className="font-bold text-slate-800">{rupees(v)}</span> },
     { label: 'Arrears / Bonus (₹)', key: '_arrears', align: 'right', render: amountBox('arrears') },
@@ -273,7 +283,6 @@ export default function MonthlySalaryPage() {
   const payColumns: Column[] = [
     slNo,
     { label: 'Name', key: 'name', filterable: true, render: (v) => <span className="font-bold text-slate-800">{String(v ?? '—')}</span> },
-    { label: 'Role', key: 'role_label', filterable: true, render: roleBadge },
     {
       label: 'Change After Generation', key: 'change_status', filterable: true,
       render: (_v, r: any) => !r.needs_attention ? <span className="text-xs font-semibold text-emerald-600">No change</span> : (
@@ -288,8 +297,8 @@ export default function MonthlySalaryPage() {
             )}
           </div>
           {changeLine('Days present', Number(r.duties), Number(r.live_duties))}
-          {changeLine('Trips', Number(r.trips), Number(r.live_trips))}
-          {changeLine('Halts', Number(r.halts), Number(r.live_halts))}
+          {van && changeLine('Trips', Number(r.trips), Number(r.live_trips))}
+          {van && changeLine('Halts', Number(r.halts), Number(r.live_halts))}
           {changeLine('Salary earned', rupees(r.duty_amount), rupees(r.live_amount))}
         </div>
       ),
@@ -297,8 +306,10 @@ export default function MonthlySalaryPage() {
     { label: 'Monthly Salary (₹)', key: 'monthly_salary', align: 'right', render: (v) => rupees(v) },
     { label: 'Days Present', key: 'present_days', align: 'center', render: count('text-emerald-700') },
     { label: 'Leaves', key: 'absent_days', align: 'center', render: count('text-red-600') },
-    { label: 'Trips Done / Needed', key: 'trips', align: 'center', render: (v, r: any) => tripsCell(v, r.target_trips) },
-    { label: 'Halts', key: 'halts', align: 'center', render: (v, r: any) => r.person_type === 'driver' ? count('text-amber-600')(v) : dash },
+    ...(van ? [
+      { label: 'Trips Done / Needed', key: 'trips', align: 'center', render: (v, r: any) => tripsCell(v, r.target_trips) },
+      { label: 'Halts', key: 'halts', align: 'center', render: count('text-amber-600') },
+    ] as Column[] : []),
     { label: 'Paid Days', key: 'paid_days', align: 'center', render: (v) => <span className="font-bold">{Number(v)}</span> },
     { label: 'Salary Earned (₹)', key: 'duty_amount', align: 'right', render: (v) => rupees(v) },
     { label: 'Arrears / Bonus (₹)', key: 'arrears', align: 'right', render: (v) => Number(v) ? <span className="text-emerald-700">+{rupees(v)}</span> : dash },
@@ -313,18 +324,16 @@ export default function MonthlySalaryPage() {
     { label: 'Generated', key: 'generated_by_name', filterable: true, render: (v, r: any) => <div className="text-xs"><div className="font-medium text-slate-700">{String(v ?? '—')}</div><div className="text-slate-400">{formatDateTime(r.generated_at)}</div></div> },
   ]
 
-  // One box per group with what it is paid this month; clicking one shows only that group.
-  const boxes = [
-    { key: 'staff', label: 'Staff', icon: Users, color: 'from-blue-500 to-indigo-500' },
-    { key: 'driver', label: 'VD (Van Drivers)', icon: Truck, color: 'from-teal-400 to-cyan-500' },
-    { key: 'helper', label: 'Helpers on attendance', icon: HardHat, color: 'from-violet-400 to-purple-500' },
-    { key: '', label: 'Everyone', icon: Wallet, color: 'from-emerald-400 to-teal-500' },
-  ].map((b) => { const list = allRows.filter((r) => !b.key || r.person_type === b.key); return { ...b, people: list.length, total: sumOf(list, 'final_amount') } })
+  // What each group is paid this month; clicking the other one opens its page.
+  const boxes = (['staff', 'driver'] as Group[]).map((key) => {
+    const list = allRows.filter((r) => r.person_type === key)
+    return { key, ...GROUPS[key], people: list.length, total: sumOf(list, 'final_amount') }
+  })
   const changed = generated.filter((r) => r.needs_attention)
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-      <PageHeader title="Monthly Salaries" subtitle="Staff and van drivers, paid by calendar month on attendance" />
+      <PageHeader title={`Monthly Salaries: ${GROUPS[group].label}`} subtitle={van ? 'Van drivers (VD), paid by calendar month on attendance and trips' : 'Staff, paid by calendar month on attendance'} />
 
       {changed.length > 0 && (
         <div className="flex items-start gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
@@ -344,19 +353,10 @@ export default function MonthlySalaryPage() {
               {months.map((m, i) => <option key={m.key} value={m.key}>{m.label}{i === 0 ? ' (current)' : ''}</option>)}
             </Select>
           </div>
-          <div>
-            <Label>Show</Label>
-            <Select value={group} onChange={(e) => { setGroup(e.target.value); setPicked([]) }}>
-              <option value="">Everyone on attendance</option>
-              <option value="staff">Staff</option>
-              <option value="driver">Van Drivers</option>
-              <option value="helper">Helpers</option>
-            </Select>
-          </div>
         </div>
         <p className="text-xs text-slate-500 mt-4">
           Salary Earned = Monthly Salary ÷ {daysInMonth || 'days in the month'}{daysInMonth ? ' days' : ''} × Paid Days. Days come from <Link to="/payroll/attendance" className="text-blue-600 underline">Staff Attendance</Link>; leaves and days not marked are not paid.
-          {' '}A van driver needs <strong>{perDay} approved trips</strong> for a full day; with fewer, that share of the day is paid. Change the number in <Link to="/mainmasters/duty-rates" className="text-blue-600 underline">Duty Rates</Link>.
+          {van && <>{' '}A van driver needs <strong>{perDay} approved trips</strong> for a full day; with fewer, that share of the day is paid. Change the number in <Link to="/mainmasters/duty-rates" className="text-blue-600 underline">Duty Rates</Link>.</>}
           {' '}Click a name to see the month day by day.
         </p>
       </GlassCard>
@@ -364,12 +364,18 @@ export default function MonthlySalaryPage() {
       <TopNavTabs tabs={[SHEET, PAYMENTS, VOUCHERS]} activeTab={tab} onChange={setTab} counts={{ [SHEET]: rows.length, [PAYMENTS]: toPost.length, [VOUCHERS]: vouchers.length }} />
 
       {tab === SHEET && (<>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
           {boxes.map((b) => (
             <GroupBox key={b.label} label={b.label} total={rupees(b.total)} note={`${b.people} ${b.people === 1 ? 'person' : 'people'}`} Icon={b.icon} color={b.color}
-              active={group === b.key} onClick={() => { setGroup(b.key); setPicked([]) }} />
+              active={group === b.key} onClick={() => { if (b.key !== group) navigate(b.path, { state: { month } }) }} />
           ))}
         </div>
+        {helpers.length > 0 && (
+          <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <AlertTriangle className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
+            <div><strong>{helpers.length} helper{helpers.length === 1 ? ' is' : 's are'} switched on to attendance</strong> ({helpers.map((h) => h.name).join(', ')}) and cannot be paid here. Switch their Attendance off in Masters &gt; Staff, and they are paid per duty on <Link to="/payroll/generation" className="underline font-semibold">Salary Generation</Link>.</div>
+          </div>
+        )}
         {(pendingTrips > 0 || unmarkedTrips > 0) && (
           <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <AlertTriangle className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
@@ -381,7 +387,7 @@ export default function MonthlySalaryPage() {
         )}
         {sheetRes && sheetRes.status !== 200 ? <GlassCard className="p-10 text-center text-red-600">{sheetRes.message || 'Could not load the sheet'}</GlassCard> : (
           <DataTable
-            title={`Monthly Sheet: ${monthLabel(month)}`}
+            title={`${GROUPS[group].label} Sheet: ${monthLabel(month)}`}
             columns={sheetColumns} data={rows} loading={isLoading} actions={[]}
             selectable rowKey={(r: any) => `${month}|${personKey(r)}|${generatedRef[personKey(r)] ?? ''}`} onSelectionChange={setPicked}
             selectionActions={
@@ -400,7 +406,7 @@ export default function MonthlySalaryPage() {
           key={showDone ? 'done' : 'todo'}
           tableTop={showDone ? undefined : <SalaryPostBar picked={postRows} onDone={() => { setPostPicked([]); setTab(VOUCHERS) }} />}
           selectable={!showDone} rowKey={(r: any) => `${r.id}|${r.status}|${r.voucher_label}`} onSelectionChange={(sel) => setPostPicked(sel.filter(canPost))}
-          title={`${showDone ? 'Generated Salaries' : 'Salaries to Generate'}: ${monthLabel(month)}`}
+          title={`${GROUPS[group].label}, ${showDone ? 'Generated Salaries' : 'Salaries to Generate'}: ${monthLabel(month)}`}
           columns={payColumns} data={paymentRows} loading={genLoading}
           actions={['edit', 'regenerate', 'approve', 'delete']} rowActionAllowed={(a, r: any) => r.status !== 'Paid' && (a !== 'approve' || !!r.c_number)}
           onAction={(action, row: any) => {
@@ -421,7 +427,7 @@ export default function MonthlySalaryPage() {
 
       {editing && (
         <SalaryEditModal key={editing.id} row={editing} saving={updating} onSave={updateSalary} onClose={() => setEditing(null)}
-          details={<><strong>{editing.name}</strong> · {editing.role_label} · {monthLabel(editing.period)} · Salary Earned <strong>{rupees(editing.duty_amount)}</strong></>} />
+          details={<><strong>{editing.name}</strong> · {GROUPS[group].label} · {monthLabel(editing.period)} · Salary Earned <strong>{rupees(editing.duty_amount)}</strong></>} />
       )}
     </motion.div>
   )

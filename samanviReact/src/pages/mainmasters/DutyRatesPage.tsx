@@ -49,9 +49,9 @@ export default function DutyRatesPage() {
     <div>
       <Label>{label} <span className="text-red-500">*</span></Label>
       <div className="relative">
-        <IndianRupee className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <IndianRupee className="w-4 h-4 text-slate-400 absolute left-3 top-[22px] -translate-y-1/2" />
         <Input
-          type="number" min={0} className="pl-9"
+          words type="number" min={0} className="pl-9"
           value={form[key]} disabled={isLoading}
           onChange={(e) => setForm({ ...form, [key]: e.target.value })}
           onKeyDown={(e) => e.key === 'Enter' && canSave && save()}

@@ -1168,7 +1168,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                                 )}
                               </td>
                               <td className="py-2 px-3">
-                                <Input type="number" value={amountActive ? row.amount : ''} disabled={!amountActive}
+                                <Input words type="number" value={amountActive ? row.amount : ''} disabled={!amountActive}
                                   onChange={(e) => updateVanRow(r.id, { amount: e.target.value })}
                                   placeholder={amountActive ? 'Amount' : '—'} className="h-11 text-sm" />
                               </td>
@@ -1533,7 +1533,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                     </div>
                     <div>
                       <Label>Amount{editAmountScoped && editService ? ` (${editService.name || 'this service'})` : ''} {editAmountActive && <span className="text-red-500">*</span>}</Label>
-                      <Input type="number" value={editAmountActive ? editForm.booking_amount : ''} disabled={!editAmountActive || vanFiled}
+                      <Input words type="number" value={editAmountActive ? editForm.booking_amount : ''} disabled={!editAmountActive || vanFiled}
                         onChange={(e) => patchEdit({ booking_amount: e.target.value })}
                         placeholder={editAmountActive ? 'Amount' : '—'} />
                     </div>

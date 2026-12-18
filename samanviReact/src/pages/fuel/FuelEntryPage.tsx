@@ -166,9 +166,9 @@ export function FuelForm({ form, setForm, buses, ledgers }: {
           <div><Label>Quantity Filled (L) <Req /></Label>
             <Input type="number" value={form.qtyFilled} onChange={(e) => recompute({ qtyFilled: e.target.value })} /></div>
           <div><Label>Price / Litre (₹) <Req /></Label>
-            <Input type="number" value={form.pricePerLitre} onChange={(e) => recompute({ pricePerLitre: e.target.value })} /></div>
+            <Input words type="number" value={form.pricePerLitre} onChange={(e) => recompute({ pricePerLitre: e.target.value })} /></div>
           <div><Label>Total Bill (auto)</Label>
-            <Input value={formatAmount(form.totalBill)} readOnly className="bg-slate-50" /></div>
+            <Input words value={formatAmount(form.totalBill)} readOnly className="bg-slate-50" /></div>
           <div><Label>Avg KMPL (auto)</Label>
             <Input value={form.averageKMPL} readOnly className="bg-slate-50" /></div>
         </div>

@@ -143,7 +143,7 @@ export function TyreRetreadPanel() {
               reloading={loadingTyres}
             /></div>
           <div><Label>Retread Date</Label><DateField max={today} value={form.retread_date} onChange={f('retread_date')} /></div>
-          <div><Label>Retread Cost (₹)</Label><Input type="number" placeholder="0" value={form.cost} onChange={handleCostChange} /></div>
+          <div><Label>Retread Cost (₹)</Label><Input words type="number" placeholder="0" value={form.cost} onChange={handleCostChange} /></div>
           <div className="md:col-span-3"><Label>Remarks</Label><Input value={form.remarks} onChange={f('remarks')} /></div>
         </div>
 
@@ -171,7 +171,7 @@ export function TyreRetreadPanel() {
                 </div>
                 <div className="p-3 space-y-2">
                   {debit.map((entry, i) => (
-                    <div key={i} className="flex gap-2 items-center">
+                    <div key={i} className="amount-row flex gap-2 items-center">
                       <div className="flex-[3] min-w-0">
                         <SearchableSelect value={entry.ledger_id} displayLabel={entry.ledger_name}
                           onChange={v => { const nm = ledgerList.find((l: any) => String(l.id) === v)?.temple_name || ''; setDebit(rows => rows.map((r, ri) => ri !== i ? r : { ...r, ledger_id: v, ledger_name: nm })) }}
@@ -179,7 +179,7 @@ export function TyreRetreadPanel() {
                           options={ledgerOptions} placeholder="Select Ledger" onReload={() => reloadLedgers()} reloading={loadingLedgers} />
                       </div>
                       <div className="flex-[2] min-w-0">
-                        <Input type="number" placeholder="Amount" value={entry.amount}
+                        <Input words type="number" placeholder="Amount" value={entry.amount}
                           onChange={e => setDebit(rows => rows.map((r, ri) => ri !== i ? r : { ...r, amount: e.target.value }))} />
                       </div>
                       {debit.length > 1 && (
@@ -197,7 +197,7 @@ export function TyreRetreadPanel() {
                 </div>
                 <div className="p-3 space-y-2">
                   {credit.map((entry, i) => (
-                    <div key={i} className="flex gap-2 items-center">
+                    <div key={i} className="amount-row flex gap-2 items-center">
                       <div className="flex-[3] min-w-0">
                         <SearchableSelect value={entry.ledger_id} displayLabel={entry.ledger_name}
                           onChange={v => { const nm = ledgerList.find((l: any) => String(l.id) === v)?.temple_name || ''; setCredit(rows => rows.map((r, ri) => ri !== i ? r : { ...r, ledger_id: v, ledger_name: nm })) }}
@@ -205,7 +205,7 @@ export function TyreRetreadPanel() {
                           options={ledgerOptions} placeholder="Select Ledger" onReload={() => reloadLedgers()} reloading={loadingLedgers} />
                       </div>
                       <div className="flex-[2] min-w-0">
-                        <Input type="number" placeholder="Amount" value={entry.amount}
+                        <Input words type="number" placeholder="Amount" value={entry.amount}
                           onChange={e => setCredit(rows => rows.map((r, ri) => ri !== i ? r : { ...r, amount: e.target.value }))} />
                       </div>
                       {credit.length > 1 && (

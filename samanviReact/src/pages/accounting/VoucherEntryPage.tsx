@@ -5,6 +5,7 @@ import { CreditCard, Save, ChevronDown, Search, Plus, Trash2, X, CopyCheck, Penc
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { GlassCard, Button, Input, Label, PageHeader, DualScrollTable, LedgerGroupTag, useLedgerGroupOf, DateField } from '@/components/shared'
+import { AmountWords } from '@/components/shared/AmountWords'
 import { accountingService } from '@/services/accounting.service'
 import { mastersService } from '@/services/masters.service'
 import { getCurrentFY, getFYList, type FinancialYear } from '@/lib/fy'
@@ -297,7 +298,7 @@ function LedgerTable({ rows, side, offset = 0, onRemove, onEditAmount }: {
               <td className="py-2 font-medium text-slate-800 truncate max-w-[220px]">{row.ledger?.temple_name}<LedgerGroupTag group={ledgerGroupName(row.ledger)} /></td>
               <td className="py-2 text-right pr-1">
                 {editingIndex === i ? (
-                  <input
+                  <><input
                     type="number" autoFocus value={editVal}
                     onChange={e => setEditVal(e.target.value)}
                     onBlur={() => commitEdit(i)}
@@ -308,7 +309,7 @@ function LedgerTable({ rows, side, offset = 0, onRemove, onEditAmount }: {
                     className={`w-24 text-right font-bold rounded-lg border px-1.5 py-0.5 outline-none focus:ring-2 ${
                       isDr ? 'border-red-300 focus:ring-red-400/30 text-red-600' : 'border-emerald-300 focus:ring-emerald-400/30 text-emerald-600'
                     }`}
-                  />
+                  /><AmountWords value={editVal} className="text-right" /></>
                 ) : (
                   <span className={`font-bold ${isDr ? 'text-red-600' : 'text-emerald-600'}`}>
                     {parseFloat(row.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
@@ -957,7 +958,7 @@ export default function VoucherEntryPage() {
               </div>
             </div>
             <div className="p-4 space-y-3">
-              <div className="flex gap-2 items-end">
+              <div className="amount-row-end flex gap-2 items-end">
                 <div className="flex-1 min-w-0">
                   <Label>Choose Ledger Name <span className="text-red-500">*</span></Label>
                   <LedgerDropdown value={debitInput.ledger} ledgers={debitLedgers}
@@ -966,11 +967,11 @@ export default function VoucherEntryPage() {
                 </div>
                 <div className="w-32">
                   <Label>Amount <span className="text-red-500">*</span></Label>
-                  <Input type="number" placeholder="0.00" value={debitInput.amount}
+                  <Input words type="number" placeholder="0.00" value={debitInput.amount}
                     onChange={e => handleDebitAmountChange(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && addDebit()} />
                 </div>
-                <div className="mt-5">
+                <div className="mt-5 amount-row-small">
                   <button type="button" onClick={addDebit}
                     disabled={!debitInput.ledger || !debitInput.amount}
                     className="flex items-center gap-1 px-3 py-2 rounded-lg bg-red-500 text-white text-xs font-bold hover:bg-red-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
@@ -1019,7 +1020,7 @@ export default function VoucherEntryPage() {
               </div>
             </div>
             <div className="p-4 space-y-3">
-              <div className="flex gap-2 items-end">
+              <div className="amount-row-end flex gap-2 items-end">
                 <div className="flex-1 min-w-0">
                   <Label>Choose Ledger Name <span className="text-red-500">*</span></Label>
                   <LedgerDropdown value={creditInput.ledger} ledgers={creditLedgers}
@@ -1028,11 +1029,11 @@ export default function VoucherEntryPage() {
                 </div>
                 <div className="w-32">
                   <Label>Amount <span className="text-red-500">*</span></Label>
-                  <Input type="number" placeholder="0.00" value={creditInput.amount}
+                  <Input words type="number" placeholder="0.00" value={creditInput.amount}
                     onChange={e => handleCreditAmountChange(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && addCredit()} />
                 </div>
-                <div className="mt-5">
+                <div className="mt-5 amount-row-small">
                   <button type="button" onClick={addCredit}
                     disabled={!creditInput.ledger || !creditInput.amount}
                     className="flex items-center gap-1 px-3 py-2 rounded-lg bg-emerald-500 text-white text-xs font-bold hover:bg-emerald-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">

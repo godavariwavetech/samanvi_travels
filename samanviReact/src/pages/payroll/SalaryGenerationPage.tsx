@@ -44,7 +44,7 @@ function sheetColumns(inputs: Record<string, SalaryInputs>, setInput: (key: stri
     const key = personKey(r)
     if (generatedRef[key]) return <span className="text-slate-300">—</span>
     return (
-      <Input type="number" min={0} step="1" className="h-9 w-28 text-right" placeholder="0"
+      <Input words type="number" min={0} step="1" className="h-9 w-28 text-right" placeholder="0"
         value={inputs[key]?.[field] ?? ''} onChange={(e) => setInput(key, field, e.target.value)} />
     )
   }
@@ -505,7 +505,7 @@ export default function SalaryGenerationPage() {
           {' '}Change these in <Link to="/mainmasters/duty-rates" className="text-blue-600 underline">Main Masters → Duty Rates</Link>.
           {' '}Only approved trips are counted, each in the period of its trip date (even if approved later). Names are as per Aadhaar.
           {' '}A bus trip with only one driver counts for them as Driver 1 and Driver 2 (2 duties).
-          {' '}Van drivers (VD) and staff are on <Link to="/payroll/monthly" className="text-blue-600 underline">Monthly Salaries</Link>.
+          {' '}<Link to="/payroll/monthly/van-drivers" className="text-blue-600 underline">Van drivers (VD)</Link> and <Link to="/payroll/monthly/staff" className="text-blue-600 underline">staff</Link> are on Monthly Salaries.
           {' '}Halts are counted but not paid here. Final Amount = Duty Amount + Arrears / Bonus − Advances / Deductions.
           {' '}Tick employees and press <strong>Move to Salary Payments</strong>; the serial number is given there, when you pick the ledgers and press Generate.
         </p>

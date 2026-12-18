@@ -201,7 +201,7 @@ export default function StaffAttendancePage() {
       label: 'Monthly Salary (₹)', key: 'monthly_salary', align: 'right',
       render: (v, r: any) => (
         <div className="inline-flex flex-col items-end">
-          <Input type="number" min={0} className="h-9 w-28 text-right" value={salaryEdits[r.staff_id] ?? String(Number(v) || '')} placeholder="0"
+          <Input words type="number" min={0} className="h-9 w-28 text-right" value={salaryEdits[r.staff_id] ?? String(Number(v) || '')} placeholder="0"
             onChange={(e) => setSalaryEdits((prev) => ({ ...prev, [r.staff_id]: e.target.value }))}
             onBlur={() => commitSalary(r)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
           {salaryFromNote(r.salary_from, period.fromdate.slice(0, 7)) && <span className="text-[10px] text-slate-400 mt-0.5 whitespace-nowrap">{salaryFromNote(r.salary_from, period.fromdate.slice(0, 7))}</span>}
