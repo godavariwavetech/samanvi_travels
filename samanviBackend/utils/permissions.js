@@ -93,6 +93,7 @@ const API_PERMISSIONS = {
   '/saveuserpermissionoverrides': [{ subs: [2] }, 'edit'],
   '/createuserpermissions': [{ subs: [2] }, 'add'],
   '/updateuser': [{ subs: [2] }, 'edit'],
+  '/setuseractive': [{ subs: [2] }, 'edit'],
   '/submitvoucherentrydata': [{ subs: [36] }, 'add'],
   '/updatevoucherentry': [{ subs: [36, 61], superAdminEdit: true }, 'edit'],
   '/deletevoucherentry': [{ subs: [36, 61] }, 'delete'],

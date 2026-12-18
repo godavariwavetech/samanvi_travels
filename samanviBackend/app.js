@@ -314,6 +314,35 @@ ensureColumn('tyre_retread_log', 'cost', '`cost` DECIMAL(10,2) DEFAULT 0');
 ensureColumn('tyre_position_log', 'voucher_number', '`voucher_number` VARCHAR(30) DEFAULT NULL');
 ensureColumn('staff_register', 'dob', '`dob` DATE NULL');
 ensureColumn('staff_register', 'address', '`address` TEXT NULL');
+// Users (User Management): an inactive user stays on the list but cannot log in.
+// Only one ACTIVE user may hold a mobile number. active_number is worked out by
+// the database: the number while the user is active, NULL once inactive or
+// deleted. A unique index ignores NULLs, so any number of inactive users can
+// share a number, and two requests at the same moment cannot both claim it.
+(function ensureUserActiveColumns() {
+    const columnExists = (column, next) => sqldb_init.query(
+        "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = ?",
+        [column], function (err, rows) {
+            if (err) return console.error('users.' + column + ' check failed:', err.message);
+            next(rows.length > 0);
+        });
+    const addActiveNumber = () => columnExists('active_number', function (exists) {
+        if (exists) return;
+        sqldb_init.query("ALTER TABLE users ADD COLUMN `active_number` VARCHAR(50) GENERATED ALWAYS AS (IF(d_in = 0 AND is_active = 1, NULLIF(TRIM(number), ''), NULL)) STORED, ADD UNIQUE KEY `uq_users_active_number` (`active_number`)", function (err) {
+            if (err && err.code === 'ER_DUP_ENTRY') console.error('users.active_number NOT added: two active users share a mobile number. Make one inactive in User Management, then restart.', err.message);
+            else if (err) console.error('Failed to add active_number column to users:', err.message);
+            else console.log('Added active_number column to users');
+        });
+    });
+    columnExists('is_active', function (exists) {
+        if (exists) return addActiveNumber();
+        sqldb_init.query('ALTER TABLE users ADD COLUMN `is_active` TINYINT(1) NOT NULL DEFAULT 1', function (err) {
+            if (err) return console.error('Failed to add is_active column to users:', err.message);
+            console.log('Added is_active column to users');
+            addActiveNumber();
+        });
+    });
+})();
 // Active / Inactive on the registers (Masters > Staff): an inactive person stays
 // on the register but is left off Staff Attendance. trips_per_day = the van
 // trips a day a van driver must do for a full day's pay (blank = Duty Rates).

@@ -117,6 +117,12 @@ exports.getbankbulkpaymentsCtrl = function (req, res) {
   });
 };
 
+const USER_INACTIVE_MSG = "Your account is inactive. Please contact the administrator.";
+const NUMBER_IN_USE_MSG = "This mobile number is already assigned to an active user.";
+// The unique index on users.active_number refused the save: another request
+// claimed the number between our check and this write.
+const isNumberInUseError = (err) => Boolean(err && err.code === "ER_DUP_ENTRY" && /active_number/.test(err.message));
+
 exports.getdashotpCtrl = function (req, res) {
   const { encryptedPayload, signature } = req.body;
 
@@ -140,6 +146,9 @@ exports.getdashotpCtrl = function (req, res) {
       console.log(err, 75);
       res.send({ status: 500, msg: "Server Error" });
       return;
+    }
+    if (results && results.length > 0 && Number(results[0].is_active) === 0) {
+      return res.send({ status: 202, message: USER_INACTIVE_MSG });
     }
     if (results && results.length > 0) {
       var loginotp = "";
@@ -244,6 +253,10 @@ exports.getUserDataCtrl = function (req, res) {
     if (err) {
       res.send({ status: 500, msg: "Server Error" });
       return;
+    }
+    if (results && results.length > 0 && Number(results[0].is_active) === 0) {
+      otpStore.delete(phone);
+      return res.send({ status: 202, message: USER_INACTIVE_MSG });
     }
     if (results && results.length > 0) {
       var usid = results[0].id;
@@ -398,8 +411,9 @@ exports.createuserpermissionsCtrl = function (req, res) {
       res.send({ status: 500, msg: "Server Error" });
       return;
     }
-    if (checkresults && checkresults.length > 0) {
-      res.send({ status: 300, message: "User Already Exist" });
+    // Active users come first; inactive ones do not hold on to the number.
+    if (checkresults && checkresults.length > 0 && Number(checkresults[0].is_active) !== 0) {
+      res.send({ status: 300, message: NUMBER_IN_USE_MSG });
     } else {
       if (uploadind == 1) {
         var image_url = document.reviewimg;
@@ -429,6 +443,7 @@ exports.createuserpermissionsCtrl = function (req, res) {
       appmdl.addUsers2Mdl(userdetails, imageuploadlao, function (err, results) {
         if (err) {
           //console.log()err);
+          if (isNumberInUseError(err)) return res.send({ status: 300, message: NUMBER_IN_USE_MSG });
 
           res.send({ status: 500, data: results });
           return;
@@ -832,7 +847,7 @@ exports.getMyMenuCtrl = function (req, res) {
 
 // Edits an existing user's profile, role and (optionally) password. A blank
 // password keeps the current one. The mobile number is the login, so it must
-// stay unique among active users other than this one.
+// stay unique among active users; an inactive user may share one.
 exports.updateUserCtrl = function (req, res) {
   const { encryptedPayload, signature } = req.body;
   let u;
@@ -853,12 +868,40 @@ exports.updateUserCtrl = function (req, res) {
 
   appmdl.checkUserMobileOtherMdl(number, id, function (err, dup) {
     if (err) return res.send({ status: 500, message: "Server Error" });
-    if (dup && dup.length > 0) return res.send({ status: 300, message: "Mobile number already used by another user" });
+    if (dup && dup.length > 0) return res.send({ status: 300, message: NUMBER_IN_USE_MSG });
     appmdl.updateUserMdl({ ...u, id, name, number, role_type: roleType }, function (err2, results) {
+      if (isNumberInUseError(err2)) return res.send({ status: 300, message: NUMBER_IN_USE_MSG });
       if (err2) return res.send({ status: 500, message: "Server Error" });
       if (!results || !results.affectedRows) return res.send({ status: 404, message: "User not found" });
       res.send({ status: 200, data: results });
     });
+  });
+};
+
+// Active / Inactive toggle on User Management. An inactive user cannot log in,
+// and one already signed in is signed out (see utils/jwtoken.js).
+exports.setUserActiveCtrl = function (req, res) {
+  const payload = rolePayload(req, res);
+  if (!payload) return;
+  const id = Number(payload.id);
+  const isActive = Number(payload.is_active);
+  if (!Number.isSafeInteger(id) || id <= 0 || ![0, 1].includes(isActive)) {
+    return res.send({ status: 400, message: "Invalid user or status" });
+  }
+  if (id === Number(req.auth && req.auth.usid)) {
+    return res.send({ status: 400, message: "You cannot change the status of your own account" });
+  }
+  const save = () => appmdl.setUserActiveMdl(id, isActive, function (err, results) {
+    if (isNumberInUseError(err)) return res.send({ status: 300, message: NUMBER_IN_USE_MSG });
+    if (err) return res.send({ status: 500, message: "Server Error" });
+    if (!results || !results.affectedRows) return res.send({ status: 404, message: "User not found" });
+    res.send({ status: 200, message: isActive ? "User is now active" : "User is now inactive" });
+  });
+  if (!isActive) return save();
+  appmdl.checkUserCanActivateMdl(id, function (err, others) {
+    if (err) return res.send({ status: 500, message: "Server Error" });
+    if (others && others.length > 0) return res.send({ status: 300, message: NUMBER_IN_USE_MSG });
+    save();
   });
 };
 

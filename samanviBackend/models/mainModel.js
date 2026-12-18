@@ -954,10 +954,11 @@ function approveSel(alias) { return approveCol.present ? alias + '.can_approve' 
 
 })();
 
+// A number can be on several inactive users but only one active user, who comes first.
 exports.check_user_mobilenoMdl = function (data, callback) {
   var cntxtDtls = "in check_user_mobilenoMdl";
   var m = [data.number];
-  var QRY_TO_EXEC = `select * from users  where d_in = '0' and number =? ; `;
+  var QRY_TO_EXEC = `select * from users  where d_in = '0' and number =? order by is_active desc, id desc; `;
   //console.log()QRY_TO_EXEC, 10)
   if (callback && typeof callback == "function")
     dbutil.execupdateQuery(
@@ -976,7 +977,7 @@ exports.check_user_mobilenoMdl = function (data, callback) {
 exports.checkUserExistMdl = function (number, callback) {
   var cntxtDtls = "in checkUserExistMdl";
   var m = [number[0], number[1]];
-  var QRY_TO_EXEC = ` SELECT u.id,u.name,u.role_type,u.department_id,u.department_name,ur.role_id,ar.name AS role_name from users u LEFT JOIN app_user_roles ur ON ur.user_id=u.id LEFT JOIN app_roles ar ON ar.id=ur.role_id where u.number =? and u.password = ? and u.d_in=0;`;
+  var QRY_TO_EXEC = ` SELECT u.id,u.name,u.role_type,u.department_id,u.department_name,u.is_active,ur.role_id,ar.name AS role_name from users u LEFT JOIN app_user_roles ur ON ur.user_id=u.id LEFT JOIN app_roles ar ON ar.id=ur.role_id where u.number =? and u.password = ? and u.d_in=0 order by u.is_active desc, u.id desc;`;
 
   if (callback && typeof callback == "function") {
     dbutil.execupdateQuery(
@@ -1101,11 +1102,12 @@ exports.addUsers2Mdl = function (user, imageuploadlao, callback) {
   var QRY_TO_EXEC = `insert into users set ?;`;
   //console.log()QRY_TO_EXEC);
 
+  // execupdateQuery hands back the real error, needed to spot a duplicate number.
   if (callback && typeof callback == "function")
-    dbutil.sqlinjection(
+    dbutil.execupdateQuery(
       sqldb,
       QRY_TO_EXEC,
-      dta,
+      [dta],
       cntxtDtls,
       function (err, results) {
         callback(err, results);
@@ -1366,7 +1368,7 @@ exports.getdata = function (data, callback) {
 
 exports.getAllUsersMdl = function (callback) {
   var cntxtDtls = "in getAllUsersMdl";
-  var QRY_TO_EXEC = `SELECT u.id, u.name, u.number, u.email, u.role_type, u.department_id, u.department_name, u.designation, u.d_in, u.i_ts, ur.role_id, ar.name AS role_name FROM users u LEFT JOIN app_user_roles ur ON ur.user_id=u.id LEFT JOIN app_roles ar ON ar.id=ur.role_id WHERE u.d_in=0 ORDER BY u.id DESC;`;
+  var QRY_TO_EXEC = `SELECT u.id, u.name, u.number, u.email, u.role_type, u.department_id, u.department_name, u.designation, u.d_in, u.is_active, u.i_ts, ur.role_id, ar.name AS role_name FROM users u LEFT JOIN app_user_roles ur ON ur.user_id=u.id LEFT JOIN app_roles ar ON ar.id=ur.role_id WHERE u.d_in=0 ORDER BY u.id DESC;`;
   if (callback && typeof callback == "function")
     dbutil.execQuery(sqldb, QRY_TO_EXEC, cntxtDtls, function (err, results) {
       callback(err, results);
@@ -1376,16 +1378,35 @@ exports.getAllUsersMdl = function (callback) {
 
 exports.getActiveUserMdl = function (id, callback) {
   var cntxtDtls = "in getActiveUserMdl";
-  var QRY_TO_EXEC = `SELECT u.id, u.name, u.number, u.role_type, u.department_id, u.department_name, ur.role_id, ar.name AS role_name FROM users u LEFT JOIN app_user_roles ur ON ur.user_id=u.id LEFT JOIN app_roles ar ON ar.id=ur.role_id WHERE u.id = ? AND u.d_in = 0;`;
+  var QRY_TO_EXEC = `SELECT u.id, u.name, u.number, u.role_type, u.department_id, u.department_name, ur.role_id, ar.name AS role_name FROM users u LEFT JOIN app_user_roles ur ON ur.user_id=u.id LEFT JOIN app_roles ar ON ar.id=ur.role_id WHERE u.id = ? AND u.d_in = 0 AND u.is_active = 1;`;
   dbutil.execupdateQuery(sqldb, QRY_TO_EXEC, [id], cntxtDtls, function (err, results) {
     callback(err, results);
   });
 };
 
+exports.setUserActiveMdl = function (id, isActive, callback) {
+  var cntxtDtls = "in setUserActiveMdl";
+  var QRY_TO_EXEC = `update users set is_active = ? where id = ? and d_in = 0;`;
+  dbutil.execupdateQuery(sqldb, QRY_TO_EXEC, [isActive, id], cntxtDtls, function (err, results) {
+    callback(err, results);
+  });
+};
+
+// Another active user holding this number. Only an active user claims a number,
+// so nothing is returned when user `id` is inactive.
 exports.checkUserMobileOtherMdl = function (number, id, callback) {
   var cntxtDtls = "in checkUserMobileOtherMdl";
-  var QRY_TO_EXEC = `select id from users where d_in = 0 and number = ? and id <> ?;`;
-  dbutil.execupdateQuery(sqldb, QRY_TO_EXEC, [number, id], cntxtDtls, function (err, results) {
+  var QRY_TO_EXEC = `select o.id from users o join users me on me.id = ? and me.is_active = 1 where o.d_in = 0 and o.is_active = 1 and o.number = ? and o.id <> me.id;`;
+  dbutil.execupdateQuery(sqldb, QRY_TO_EXEC, [id, number], cntxtDtls, function (err, results) {
+    callback(err, results);
+  });
+};
+
+// Another active user already holding the number of user `id` (checked before reactivating).
+exports.checkUserCanActivateMdl = function (id, callback) {
+  var cntxtDtls = "in checkUserCanActivateMdl";
+  var QRY_TO_EXEC = `select o.id from users o join users me on me.id = ? and o.number = me.number where o.d_in = 0 and o.is_active = 1 and o.id <> me.id;`;
+  dbutil.execupdateQuery(sqldb, QRY_TO_EXEC, [id], cntxtDtls, function (err, results) {
     callback(err, results);
   });
 };

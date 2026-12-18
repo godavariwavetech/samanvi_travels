@@ -23,6 +23,9 @@ export const usersService = {
     api.post('/getusermoduleslist', securePayload(data)).then((r) => r.data),
   updateUser: (data: unknown) =>
     api.post('/updateuser', securePayload(data)).then((r) => r.data),
+  // An inactive user cannot log in to the dashboard.
+  setUserActive: (data: { id: number; is_active: 0 | 1 }) =>
+    api.post('/setuseractive', securePayload(data)).then((r) => r.data),
   // The backend route is a GET that soft-deletes (d_in = 1).
   deleteUser: (id: string | number) => api.get(`/deleteUsers/${id}`).then((r) => r.data),
 }

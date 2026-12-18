@@ -78,17 +78,24 @@ function write(out, chunk) {
   return out.write(chunk) ? Promise.resolve() : new Promise((r) => out.once('drain', r));
 }
 
-function dumpRows(conn, table, out) {
+async function dumpRows(conn, table, out) {
+  // Generated columns (users.active_number) are worked out by the database and
+  // may not be written back, so a table that has one lists its other columns.
+  const fields = await q(conn, `SHOW COLUMNS FROM ${ident(table)}`);
+  const stored = fields.filter((f) => !/\b(STORED|VIRTUAL|PERSISTENT) GENERATED\b/i.test(f.Extra)).map((f) => ident(f.Field));
+  const partial = stored.length < fields.length;
+  const into = partial ? ` (${stored.join(',')})` : '';
+  const select = partial ? stored.join(',') : '*';
   return new Promise((resolve, reject) => {
     let batch = [];
     let count = 0;
     const flush = () => {
       if (!batch.length) return true;
-      const ok = out.write(`INSERT INTO ${ident(table)} VALUES\n${batch.join(',\n')};\n`);
+      const ok = out.write(`INSERT INTO ${ident(table)}${into} VALUES\n${batch.join(',\n')};\n`);
       batch = [];
       return ok;
     };
-    const stream = conn.query({ sql: `SELECT * FROM ${ident(table)}`, typeCast, rowsAsArray: true }).stream();
+    const stream = conn.query({ sql: `SELECT ${select} FROM ${ident(table)}`, typeCast, rowsAsArray: true }).stream();
     stream.on('data', (row) => {
       batch.push('(' + row.map(sqlValue).join(',') + ')');
       count++;
