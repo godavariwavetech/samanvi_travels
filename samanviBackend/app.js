@@ -978,6 +978,8 @@ ensureColumn('mainvoucher_t', 'tyre_code', '`tyre_code` varchar(50) DEFAULT NULL
 require('./utils/dbBackup').scheduleBackups(cron);
 // One-time: remove the trips of 20-31 Oct 2026 on the live database (backup first).
 require('./utils/removeOctTrips');
+// One-time: put trip T261107007's payment back on its live expense line (backup first).
+require('./utils/repairTripPayment');
 
 cron.schedule("26 7 * * *", () => {
   console.log("7:26 AM Cron Started");

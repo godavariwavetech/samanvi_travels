@@ -208,6 +208,17 @@ jobs:
             pm2 save
           '
 
+      # Read-only: prints what the one-time payables repair recorded. Remove
+      # together with utils/repairTripPayment.js.
+      - name: Report one-time payment repair
+        continue-on-error: true
+        run: |
+          ssh -i "$HOME/.ssh/deploy_key" -p ${{ secrets.SERVER_PORT }} -o StrictHostKeyChecking=no \
+            ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} '
+            export PATH="$HOME/bin:$HOME/.npm-global/bin:$PATH"
+            cd "${{ secrets.BACKEND_PATH }}" && node utils/repairTripPayment.js --status
+          '
+
       # ── 6. Sync frontend build ──────────────────────────────────────────────
       # --delete here IS safe/desired: it clears out stale hashed JS/CSS
       # chunks from previous builds (and old manual-upload leftovers like
