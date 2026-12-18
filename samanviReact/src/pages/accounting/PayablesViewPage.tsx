@@ -2180,7 +2180,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
 
           {paidRows.length > 0 && (
             <div className="sticky bottom-3 z-20 shadow-lg flex items-center gap-3 flex-wrap rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900">
-              <span className="flex-1 min-w-[16rem]"><strong>{paidRows.length} ticked as already paid, ₹{fmtAmt(paidTotal)}.</strong> They leave this list without making a voucher. Type a remark first if you want it in the history.</span>
+              <span className="flex-1 min-w-[16rem]"><strong>{paidRows.length} ticked as already paid, ₹{fmtAmt(paidTotal)}.</strong> They move to the Already Paid History below, without making a voucher. Remarks are optional.</span>
               <Button variant="ghost" onClick={() => setRows(prev => prev.map(r => r.alreadyPaid ? tickPaid(r, false) : r))}>Clear</Button>
               <Button onClick={() => confirmMarkPaid(paidRows)} disabled={markingPaid}>{markingPaid ? 'Saving…' : 'Mark as Already Paid'}</Button>
             </div>
