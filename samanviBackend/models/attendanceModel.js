@@ -163,22 +163,42 @@ exports.dayMdl = function (data, callback) {
   });
 };
 
-// Save a day's marks: rows = [{ staff_id, status, remarks }]. A future date is refused.
+// Save a day's marks: rows = [{ staff_id, status, remarks }], status '' taking
+// the saved mark off. A future date is refused. All of it is saved or none.
 exports.saveDayMdl = function (auth, data, callback) {
   var date = String(data.date || '');
   if (!isDate(date)) return callback(null, { status: 400, message: 'Pick a date' });
   if (date > todayIST()) return callback(null, { status: 400, message: 'Attendance cannot be marked for a future date' });
-  var rows = (Array.isArray(data.rows) ? data.rows : []).filter(function (r) { return r && parsePerson(r.staff_id) && STATUSES.indexOf(r.status) >= 0; });
+  var rows = (Array.isArray(data.rows) ? data.rows : []).filter(function (r) { return r && parsePerson(r.staff_id) && (r.status === '' || STATUSES.indexOf(r.status) >= 0); });
   if (!rows.length) return callback(null, { status: 400, message: 'Mark at least one staff member Present or Absent' });
   userName(auth, function (uErr, user) {
     if (uErr) return callback(uErr);
-    var values = rows.map(function (r) { var p = parsePerson(r.staff_id); return [p.type, p.id, date, r.status, String(r.remarks || '').slice(0, 255) || null, user.id, user.name]; });
-    sqldb.query(`INSERT INTO staff_attendance (person_type, staff_id, att_date, status, remarks, marked_by_id, marked_by_name) VALUES ?
-      ON DUPLICATE KEY UPDATE status = VALUES(status), remarks = VALUES(remarks), marked_by_id = VALUES(marked_by_id), marked_by_name = VALUES(marked_by_name)`,
-      [values], function (err) {
-        if (err) return callback(err);
-        callback(null, { status: 200, message: 'Attendance saved for ' + rows.length + ' staff' });
+    var marks = rows.filter(function (r) { return r.status; }), clears = rows.filter(function (r) { return !r.status; });
+    var values = marks.map(function (r) { var p = parsePerson(r.staff_id); return [p.type, p.id, date, r.status, String(r.remarks || '').slice(0, 255) || null, user.id, user.name]; });
+    sqldb.getConnection(function (cErr, conn) {
+      if (cErr) return callback(cErr);
+      var fail = function (err) { conn.rollback(function () { conn.release(); callback(err); }); };
+      conn.beginTransaction(function (tErr) {
+        if (tErr) { conn.release(); return callback(tErr); }
+        var clearMarks = function () {
+          if (!clears.length) return finish();
+          var params = [date];
+          var where = clears.map(function (r) { var p = parsePerson(r.staff_id); params.push(p.type, p.id); return '(person_type = ? AND staff_id = ?)'; }).join(' OR ');
+          conn.query('DELETE FROM staff_attendance WHERE att_date = ? AND (' + where + ')', params, function (e) { if (e) return fail(e); finish(); });
+        };
+        var finish = function () {
+          conn.commit(function (cmErr) {
+            if (cmErr) return fail(cmErr);
+            conn.release();
+            callback(null, { status: 200, message: [marks.length ? 'Attendance saved for ' + marks.length + ' staff' : '', clears.length ? (marks.length ? 'removed for ' : 'Attendance removed for ') + clears.length : ''].filter(Boolean).join(', ') });
+          });
+        };
+        if (!marks.length) return clearMarks();
+        conn.query(`INSERT INTO staff_attendance (person_type, staff_id, att_date, status, remarks, marked_by_id, marked_by_name) VALUES ?
+          ON DUPLICATE KEY UPDATE status = VALUES(status), remarks = VALUES(remarks), marked_by_id = VALUES(marked_by_id), marked_by_name = VALUES(marked_by_name)`,
+          [values], function (e) { if (e) return fail(e); clearMarks(); });
       });
+    });
   });
 };
 

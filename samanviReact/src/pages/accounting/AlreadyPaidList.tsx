@@ -1,4 +1,5 @@
-import { CheckCheck } from 'lucide-react'
+import { useState } from 'react'
+import { CheckCheck, ChevronDown } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Badge, DataTable, askReason } from '@/components/shared'
@@ -8,7 +9,8 @@ import { accountingService } from '@/services/accounting.service'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
 // Payables > Already Paid history: the ledger's dues that were settled without
-// a voucher, who marked them and when, and any that were undone.
+// a voucher, who marked them and when, and any that were undone. Closed until
+// the user opens it.
 
 /** An Already Paid mark (AP00012) stands where a voucher number would. */
 export const isAlreadyPaidRef = (c: unknown) => /^AP\d+$/.test(String(c ?? ''))
@@ -17,6 +19,7 @@ const amount = (v: unknown) => `₹${Number(v || 0).toLocaleString('en-IN', { mi
 
 export function AlreadyPaidList({ ledgerId, canUndo, onUndone }: { ledgerId: number; canUndo: boolean; onUndone: () => void }) {
   const qc = useQueryClient()
+  const [open, setOpen] = useState(false)
   const { data } = useQuery({
     queryKey: ['payables-already-paid', ledgerId],
     queryFn: () => accountingService.getAlreadyPaid({ ledger_id: ledgerId }),
@@ -49,8 +52,17 @@ export function AlreadyPaidList({ ledgerId, canUndo, onUndone }: { ledgerId: num
         onClick={() => askReason({ title: 'Undo already paid', subject: `${r.ref_number} (${amount(r.amount)}) becomes due again`, confirmLabel: 'Undo', danger: true, onConfirm: (reason) => undo({ id: r.id, reason }) })}>Undo</button>
     ) : null },
   ]
-  return (
-    <DataTable title="Already Paid History" icon={<CheckCheck className="w-5 h-5 text-violet-500" />} columns={columns} data={rows} actions={[]}
-      footer={(list: any[]) => ({ ref_number: 'Total already paid', amount: amount(list.filter((r) => !r.undone_at && !r.replaced).reduce((s, r) => s + Number(r.amount), 0)) })} />
-  )
+  const total = (list: any[]) => list.filter((r) => !r.undone_at && !r.replaced).reduce((s, r) => s + Number(r.amount), 0)
+  return (<div className="space-y-3">
+    <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+      className="w-full flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3.5 text-left shadow-sm hover:bg-slate-50 transition-colors">
+      <CheckCheck className="w-5 h-5 text-violet-500 flex-shrink-0" />
+      <span className="font-bold text-slate-800">Already Paid History</span>
+      <span className="text-sm text-slate-500">{rows.length} record{rows.length === 1 ? '' : 's'} · {amount(total(rows))}</span>
+      <span className="ml-auto text-xs font-semibold text-blue-600">{open ? 'Hide' : 'View'}</span>
+      <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+    </button>
+    {open && <DataTable title="Already Paid History" columns={columns} data={rows} actions={[]}
+      footer={(list: any[]) => ({ ref_number: 'Total already paid', amount: amount(total(list)) })} />}
+  </div>)
 }

@@ -3,11 +3,13 @@ import { cn } from '@/lib/utils'
 
 // A clickable box for one group of people (Drivers, VD, Helpers, Staff): the
 // group's total, and how many it covers. The picked one is outlined.
-export function GroupBox({ label, total, note, hint, Icon, color, active, onClick }: {
+export function GroupBox({ label, total, note, hint, details, Icon, color, active, onClick }: {
   label: string
   total: string
   note: string
   hint?: string
+  /** Smaller figures under the total, e.g. arrears and advances. */
+  details?: { label: string; value: string; className?: string }[]
   Icon: LucideIcon
   color: string
   active: boolean
@@ -22,6 +24,9 @@ export function GroupBox({ label, total, note, hint, Icon, color, active, onClic
         <div className="text-sm font-bold text-slate-700">{label}</div>
         <div className="text-xl font-black text-slate-800">{total}</div>
         <div className="text-xs text-slate-500 font-semibold">{note}</div>
+        {details?.map((d) => (
+          <div key={d.label} className="text-xs text-slate-500">{d.label}: <span className={cn('font-bold', d.className)}>{d.value}</span></div>
+        ))}
         {hint && <div className="text-[11px] text-slate-400 mt-0.5">{hint}</div>}
       </div>
     </button>

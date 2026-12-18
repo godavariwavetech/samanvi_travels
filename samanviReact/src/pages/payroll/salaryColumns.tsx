@@ -1,0 +1,28 @@
+import type { Column } from '@/components/shared'
+
+// Pieces the salary tables share.
+
+/** "Dec 2026 (21 Nov – 20 Dec)" as the month, with its dates small beside it. */
+export const periodCell = (v: unknown) => {
+  const [, month, range] = /^([^(]+) \(([^)]+)\)$/.exec(String(v ?? '')) ?? []
+  return month
+    ? <span className="whitespace-nowrap"><span className="font-bold text-slate-800">{month}</span> <span className="text-[11px] text-slate-400">{range}</span></span>
+    : <span className="font-bold text-slate-800">{String(v ?? '')}</span>
+}
+
+const rupees = (v: unknown) => `₹${(Math.round((Number(v) || 0) * 100) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+/** What the Arrears and Advances columns filter on; goes into each row. */
+export const extraFlags = (r: any) => ({
+  _arrears: Number(r.arrears) ? 'With arrears' : 'No arrears',
+  _advances: Number(r.advances) ? 'With advances' : 'No advances',
+})
+const choices = (what: string) => [`With ${what}`, `No ${what}`].map((o) => ({ label: o, value: o }))
+export const arrearsColumn = (label: string): Column => ({
+  label, key: '_arrears', align: 'right', filterable: true, filterOptions: choices('arrears'),
+  render: (_v, r: any) => Number(r.arrears) ? <span className="text-emerald-700">+{rupees(r.arrears)}</span> : <span className="text-slate-300">—</span>,
+})
+export const advancesColumn = (label: string): Column => ({
+  label, key: '_advances', align: 'right', filterable: true, filterOptions: choices('advances'),
+  render: (_v, r: any) => Number(r.advances) ? <span className="text-red-600">−{rupees(r.advances)}</span> : <span className="text-slate-300">—</span>,
+})

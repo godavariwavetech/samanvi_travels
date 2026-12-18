@@ -10,6 +10,7 @@ import { payrollService } from '@/services/payroll.service'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
 import { periodEnding, recentPeriods } from '@/lib/payPeriod'
+import { advancesColumn, arrearsColumn, extraFlags, periodCell } from './salaryColumns'
 import { GeneratedSwitch, SalaryPostBar, canPost, voucherCell } from './SalaryPostBar'
 import { SalaryEditModal } from './SalaryEditModal'
 import { SalaryVouchers, useSalaryVouchers } from './SalaryVouchers'
@@ -104,8 +105,8 @@ const generatedFooter = (rows: any[]) => ({
   duties: sumOf(rows, 'duties'),
   halts: sumOf(rows, 'halts'),
   duty_amount: rupees(sumOf(rows, 'duty_amount')),
-  arrears: rupees(sumOf(rows, 'arrears')),
-  advances: rupees(sumOf(rows, 'advances')),
+  _arrears: rupees(sumOf(rows, 'arrears')),
+  _advances: rupees(sumOf(rows, 'advances')),
   final_amount: <span className="text-emerald-700">{rupees(sumOf(rows, 'final_amount'))}</span>,
 })
 
@@ -116,7 +117,7 @@ const periodLabel = (key: string) => {
 
 const monthCols: Column[] = [
   { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
-  { label: 'Pay Period', key: 'period_label', filterable: true, render: (v) => <span className="font-bold text-slate-800">{String(v)}</span> },
+  { label: 'Pay Period', key: 'period_label', filterable: true, render: periodCell },
   { label: 'Drivers', key: 'drivers', align: 'center' },
   { label: 'Helpers', key: 'helpers', align: 'center' },
   { label: 'Driver 1', key: 'driver1_count', align: 'center' },
@@ -155,7 +156,7 @@ const monthFooter = (rows: any[]) => ({
 
 const generatedCols: Column[] = [
   { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
-  { label: 'Pay Period', key: 'period_label', filterable: true },
+  { label: 'Pay Period', key: 'period_label', filterable: true, render: periodCell },
   {
     label: 'Employee', key: 'name', filterable: true,
     render: (v, r: any) => employeeCell(v, r, r.needs_attention
@@ -166,8 +167,8 @@ const generatedCols: Column[] = [
   { label: 'Duties', key: 'duties', align: 'center' },
   { label: 'Halts', key: 'halts', align: 'center' },
   { label: 'Duty Amount (₹)', key: 'duty_amount', align: 'right', render: (v) => rupees(v) },
-  { label: 'Arrears / Bonus (₹)', key: 'arrears', align: 'right', render: (v) => Number(v) ? <span className="text-emerald-700">+{rupees(v)}</span> : <span className="text-slate-300">—</span> },
-  { label: 'Advances / Deductions (₹)', key: 'advances', align: 'right', render: (v) => Number(v) ? <span className="text-red-600">−{rupees(v)}</span> : <span className="text-slate-300">—</span> },
+  arrearsColumn('Arrears / Bonus (₹)'),
+  advancesColumn('Advances / Deductions (₹)'),
   { label: 'Final Amount (₹)', key: 'final_amount', align: 'right', render: (v) => <span className="font-extrabold text-emerald-600">{rupees(v)}</span> },
   { label: 'Debit Ledger', key: 'debit_ledger_name', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
   { label: 'Credit Ledger', key: 'credit_ledger_name', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
@@ -270,6 +271,7 @@ export default function SalaryGenerationPage() {
   })
   const generated: any[] = useMemo(() => (genData?.data ?? []).map((r: any) => ({
     ...r,
+    ...extraFlags(r),
     is_van: !!Number(r.is_van),
     role_label: roleLabel({ ...r, is_van: !!Number(r.is_van) }),
     period_label: periodLabel(String(r.period)),
@@ -483,7 +485,7 @@ export default function SalaryGenerationPage() {
               <span className="ml-2 font-normal text-slate-500">({formatDate(selected.fromdate)} to {formatDate(selected.todate)})</span>
             </Label>
             <Select value={filter.period} onChange={(e) => setFilter({ ...filter, period: e.target.value })}>
-              {periods.map((p, i) => <option key={p.key} value={p.key}>{p.label}{i === 0 ? ' (current)' : ''}</option>)}
+              {periods.map((p, i) => <option key={p.key} value={p.key} data-hint={`${p.range}${i === 0 ? ' · current' : ''}`}>{p.month}</option>)}
             </Select>
           </div>
           <div>
@@ -635,7 +637,7 @@ export default function SalaryGenerationPage() {
             <span className="text-slate-500 font-medium">Pay Period</span>
             <Select className="h-9 w-64" value={genPeriod} onChange={(e) => setGenPeriod(e.target.value)}>
               <option value="">All periods</option>
-              {genPeriods.map((p) => <option key={p} value={p}>{periodLabel(p)}</option>)}
+              {genPeriods.map((p) => { const [y, m] = p.split('-').map(Number); const e = periodEnding(y, m); return <option key={p} value={p} data-hint={e.range}>{e.month}</option> })}
             </Select>
             <GeneratedSwitch value={showDone} onChange={(v) => { setShowDone(v); setPostPicked([]) }} />
           </div>

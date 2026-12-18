@@ -10,6 +10,7 @@ import { payrollService } from '@/services/payroll.service'
 import { GeneratedSwitch, SalaryPostBar, canPost, voucherCell } from './SalaryPostBar'
 import { SalaryEditModal } from './SalaryEditModal'
 import { GroupBox } from './GroupBox'
+import { advancesColumn, arrearsColumn, extraFlags } from './salaryColumns'
 import { SalaryVouchers, useSalaryVouchers } from './SalaryVouchers'
 import { calendarMonth, recentMonths, salaryFromNote } from '@/lib/payPeriod'
 import { formatDate, formatDateTime } from '@/lib/utils'
@@ -70,7 +71,7 @@ function DaysModal({ row, month, onClose }: { row: any; month: string; onClose: 
           <div>
             <h2 className="text-lg font-bold text-slate-800">{row.name}: {monthLabel(month)}</h2>
             <p className="text-sm text-slate-500">
-              Present {row.present_days}, Leaves {row.absent_days}, Not marked {row.not_marked} · Paid days {row.paid_days} of {row.days_in_month}
+              {!van && `Present ${row.present_days}, Leaves ${row.absent_days}, `}Not marked {row.not_marked} · Paid days {row.paid_days} of {row.days_in_month}
               {van && (row.monthly_target_trips
                 ? ` · Trips ${row.trips} of the monthly target ${row.monthly_target_trips}: paid that share of the monthly salary (at most all of it).`
                 : ` · Trips ${row.trips} of ${row.target_trips}. A present day with fewer than ${row.trips_per_day} approved trips is paid in proportion.`)}
@@ -113,7 +114,7 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
     staleTime: 0,
   })
   const generated: any[] = useMemo(() => (genRes?.data ?? []).filter((r: any) => r.person_type === group).map((r: any) => ({
-    ...r, voucher_label: r.voucher_status === null || r.voucher_status === undefined ? '' : `${r.c_number} · ${['Pending approval', 'Approved', 'Rejected'][Number(r.voucher_status)] ?? ''}`, change_status: r.needs_attention ? 'Changed' : 'No change',
+    ...r, ...extraFlags(r), voucher_label: r.voucher_status === null || r.voucher_status === undefined ? '' : `${r.c_number} · ${['Pending approval', 'Approved', 'Rejected'][Number(r.voucher_status)] ?? ''}`, change_status: r.needs_attention ? 'Changed' : 'No change',
   })), [genRes, group])
   const payments = generated.filter((r) => r.period === month)
   const generatedRef = useMemo(() => {
@@ -247,8 +248,10 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
         </div>
       ),
     },
-    { label: 'Days Present', key: 'present_days', align: 'center', filterable: true, render: count('text-emerald-700') },
-    { label: 'Leaves', key: 'absent_days', align: 'center', filterable: true, render: count('text-red-600') },
+    ...(van ? [] : [
+      { label: 'Days Present', key: 'present_days', align: 'center', filterable: true, render: count('text-emerald-700') },
+      { label: 'Leaves', key: 'absent_days', align: 'center', filterable: true, render: count('text-red-600') },
+    ] as Column[]),
     { label: 'Not Marked', key: 'not_marked', align: 'center', filterable: true, render: count('text-amber-600') },
     ...(van ? [
     { label: 'Trips Done / Needed', key: 'trips', align: 'center', render: (v, r: any) => <div>{tripsCell(v, r.target_trips)}{r.monthly_target_trips ? <div className="text-[10px] text-slate-400 whitespace-nowrap">monthly target</div> : null}</div> },
@@ -273,7 +276,6 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
     paid_days: Math.round(sumOf(list, 'paid_days') * 100) / 100,
     amount: rupees(sumOf(list, 'amount')), duty_amount: rupees(sumOf(list, 'duty_amount')),
     _arrears: rupees(sumOf(list, 'arrears')), _advances: rupees(sumOf(list, 'advances')),
-    arrears: rupees(sumOf(list, 'arrears')), advances: rupees(sumOf(list, 'advances')),
     final_amount: <span className="text-emerald-700">{rupees(sumOf(list, 'final_amount'))}</span>,
   })
 
@@ -304,16 +306,18 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
       ),
     },
     { label: 'Monthly Salary (₹)', key: 'monthly_salary', align: 'right', render: (v) => rupees(v) },
-    { label: 'Days Present', key: 'present_days', align: 'center', render: count('text-emerald-700') },
-    { label: 'Leaves', key: 'absent_days', align: 'center', render: count('text-red-600') },
+    ...(van ? [] : [
+      { label: 'Days Present', key: 'present_days', align: 'center', render: count('text-emerald-700') },
+      { label: 'Leaves', key: 'absent_days', align: 'center', render: count('text-red-600') },
+    ] as Column[]),
     ...(van ? [
       { label: 'Trips Done / Needed', key: 'trips', align: 'center', render: (v, r: any) => tripsCell(v, r.target_trips) },
       { label: 'Halts', key: 'halts', align: 'center', render: count('text-amber-600') },
     ] as Column[] : []),
     { label: 'Paid Days', key: 'paid_days', align: 'center', render: (v) => <span className="font-bold">{Number(v)}</span> },
     { label: 'Salary Earned (₹)', key: 'duty_amount', align: 'right', render: (v) => rupees(v) },
-    { label: 'Arrears / Bonus (₹)', key: 'arrears', align: 'right', render: (v) => Number(v) ? <span className="text-emerald-700">+{rupees(v)}</span> : dash },
-    { label: 'Advances / Deductions (₹)', key: 'advances', align: 'right', render: (v) => Number(v) ? <span className="text-red-600">−{rupees(v)}</span> : dash },
+    arrearsColumn('Arrears / Bonus (₹)'),
+    advancesColumn('Advances / Deductions (₹)'),
     { label: 'Final Amount (₹)', key: 'final_amount', align: 'right', render: (v) => <span className="font-extrabold text-emerald-600">{rupees(v)}</span> },
     { label: 'Debit Ledger', key: 'debit_ledger_name', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
     { label: 'Credit Ledger', key: 'credit_ledger_name', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },

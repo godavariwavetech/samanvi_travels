@@ -7,16 +7,20 @@ import { todayISO } from '@/lib/utils'
 const pad = (n: number) => String(n).padStart(2, '0')
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-export interface Period { key: string; fromdate: string; todate: string; label: string }
+// label = the whole name; month and range are its two parts, for showing the
+// month with its dates small beside it.
+export interface Period { key: string; fromdate: string; todate: string; label: string; month: string; range: string }
 
 export function periodEnding(year: number, month: number): Period {
   const py = month === 1 ? year - 1 : year
   const pm = month === 1 ? 12 : month - 1
+  const name = `${MONTHS[month - 1]} ${year}`
+  const range = `21 ${MONTHS[pm - 1]}${py === year ? '' : ` ${py}`} – 20 ${MONTHS[month - 1]}`
   return {
     key: `${year}-${pad(month)}`,
     fromdate: `${py}-${pad(pm)}-21`,
     todate: `${year}-${pad(month)}-20`,
-    label: `21 ${MONTHS[pm - 1]} ${py} – 20 ${MONTHS[month - 1]} ${year}`,
+    label: `${name} (${range})`, month: name, range,
   }
 }
 
@@ -59,7 +63,7 @@ export function calendarMonth(year: number, month: number): Period {
     key: `${year}-${pad(month)}`,
     fromdate: `${year}-${pad(month)}-01`,
     todate: `${year}-${pad(month)}-${pad(last)}`,
-    label: `${MONTHS[month - 1]} ${year}`,
+    label: `${MONTHS[month - 1]} ${year}`, month: `${MONTHS[month - 1]} ${year}`, range: `1 – ${last} ${MONTHS[month - 1]}`,
   }
 }
 

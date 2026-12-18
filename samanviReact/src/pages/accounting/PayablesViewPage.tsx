@@ -19,6 +19,8 @@ import * as XLSX from 'xlsx'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 
+const rowKey = (r: { source_table?: string; id: number }) => `${r.source_table}-${r.id}`
+
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 function fmt(d: any): string {
   if (!d) return '-'
@@ -974,6 +976,9 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
   }, [fyMin, fyMax])
   const [rows, setRows] = useState<TxRow[]>([])
   const keepTyped = useRef<TxRow[] | null>(null)
+  // "Selected only": the records (by key) the table is narrowed to, with every
+  // checkbox locked; null = all records. A voucher opens on just its own.
+  const [onlyKeys, setOnlyKeys] = useState<Set<string> | null>(null)
   const [creditEntries, setCreditEntries] = useState<CreditEntry[]>([])
   const [voucherForm, setVoucherForm] = useState(() => ({
     vouchertype: '' as any,
@@ -1271,6 +1276,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
       return
     }
     setRows(built)
+    setOnlyKeys(null)
     // Editing an existing voucher restores its own credit entries via a
     // dedicated effect once expenseList loads — don't clear them here.
     if (!editVoucher) setCreditEntries([])
@@ -1286,6 +1292,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
     if (!editVoucher || settledMergeApplied.current || !searchData || settledRowsData === undefined) return
     settledMergeApplied.current = true
     if (settledRows.length === 0) return
+    setOnlyKeys(new Set(settledRows.map(rowKey)))
 
     setRows(prev => {
       const settledByKey = new Map(settledRows.map((s: any) => [`${s.source_table}-${s.id}`, s]))
@@ -1367,6 +1374,9 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
     })
   }, [editVoucher, searchData, settledRowsData, settledRows])
 
+  const shown = rows.map((row, idx) => ({ row, idx })).filter(({ row }) => !onlyKeys || onlyKeys.has(rowKey(row)))
+  const shownRows = shown.map((s) => s.row)
+
   // ── Row helpers ───────────────────────────────────────────────────────────
   const isCreditAcct = (r: TxRow) =>
     r.amount_type === 'Credit Account' || r.account_type === 'Credit Account'
@@ -1400,7 +1410,8 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
       temppayment: payment,
       tempbalance: rawAmt - payment,
       sameAsAmount: payment === rawAmt && payment > 0,
-      selected: payment > 0 ? r.selected : false,
+      // With the checkboxes locked, clearing and retyping an amount must not drop the record.
+      selected: payment > 0 ? r.selected || !!onlyKeys : false,
       alreadyPaid: false,
     })
   }
@@ -1410,7 +1421,6 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
   // ticking one clears any payment typed on it. While a voucher is being edited
   // its own rows can't be marked (they are what it pays); the others can.
   const voucherRights = usePermissions('/accounting/voucher')
-  const rowKey = (r: { source_table?: string; id: number }) => `${r.source_table}-${r.id}`
   const voucherRowKeys = useMemo(() => new Set(settledRows.map(rowKey)), [settledRows])
   const whyNotPaid = (r: TxRow): string =>
     !isCreditAcct(r) || !(displayAmt(r) > 0) ? 'Nothing to pay on this row'
@@ -1544,13 +1554,14 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
   // ── Totals ───────────────────────────────────────────────────────────────
   const { grandAmount, grandPayment, grandBalance } = useMemo(() => {
     let grandAmount = 0, grandPayment = 0, grandBalance = 0
-    for (const r of rows) {
+    for (const r of shownRows) {
       grandAmount += displayAmt(r)
       grandPayment += r.temppayment || 0
       grandBalance += r.tempbalance || 0
     }
     return { grandAmount, grandPayment, grandBalance }
-  }, [rows])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, onlyKeys])
 
   const { selectedAmount, selectedPayment, selectedBalance } = useMemo(() => {
     let selectedAmount = 0, selectedPayment = 0, selectedBalance = 0
@@ -1742,7 +1753,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
 
   const exportToExcel = () => {
     const headers = ['Sl No', 'Date', 'Trip Date', 'Ref No', 'Voucher Type', 'Trip Status', 'Vehicle No', 'Description', 'Amount', 'Payment', 'Balance', 'Remarks']
-    const dataRows = rows.map((r, i) => [
+    const dataRows = shownRows.map((r, i) => [
       i + 1,
       fmt(resolveDateStr(r)),
       r.trip_date && r.trip_c_number ? fmt(r.trip_date) : '-',
@@ -1774,7 +1785,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
     doc.setFontSize(14)
     doc.text(title, 14, 15)
     const headers = ['Sl No', 'Date', 'Trip Date', 'Ref No', 'Voucher Type', 'Trip Status', 'Vehicle No', 'Description', 'Amount', 'Payment', 'Balance', 'Remarks']
-    const body: any[][] = rows.map((r, i) => [
+    const body: any[][] = shownRows.map((r, i) => [
       (i + 1).toString(),
       fmt(resolveDateStr(r)),
       r.trip_date && r.trip_c_number ? fmt(r.trip_date) : '-',
@@ -1877,7 +1888,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
               <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 border border-purple-200 whitespace-nowrap">
                 Editing {editVoucher.c_number}
               </span>
-              Voucher date, value date, vehicle, staff, description and the credit entry below were pre-filled from this voucher — select the transaction(s) to pay below to complete the edit.
+              Voucher date, value date, vehicle, staff, description and the credit entry below were pre-filled from this voucher — only the transactions it pays are shown below. Press All records there to add or remove one.
             </div>
             {editSource.current === 'internal' && (
               <button
@@ -1958,6 +1969,18 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
             </GlassCard>
           ) : (
             <GlassCard className="overflow-hidden">
+              <div className="flex items-center gap-3 flex-wrap border-b border-slate-100 px-4 py-3 text-sm">
+                <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+                  {[
+                    { label: `All records (${rows.length})`, on: !onlyKeys, off: false, pick: () => setOnlyKeys(null) },
+                    { label: `Selected only (${selectedRowCount})`, on: !!onlyKeys, off: !onlyKeys && selectedRowCount === 0, pick: () => setOnlyKeys(new Set(rows.filter(r => r.selected).map(rowKey))) },
+                  ].map(b => (
+                    <button key={b.label} type="button" onClick={b.pick} disabled={b.off} aria-pressed={b.on}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 ${b.on ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-white'}`}>{b.label}</button>
+                  ))}
+                </div>
+                {onlyKeys && <span className="text-xs text-slate-500">Checkboxes are locked here. Press <strong>All records</strong> to add or remove a record.</span>}
+              </div>
               <DualScrollTable tableClassName="overflow-auto max-h-[70vh]">
                 <table className="w-full text-sm border-collapse">
                   <thead>
@@ -1969,7 +1992,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
                             type="checkbox"
                             checked={allSelected}
                             onChange={handleSelectAll}
-                            disabled={rowsWithPayment.length === 0}
+                            disabled={!!onlyKeys || rowsWithPayment.length === 0}
                             className="w-4 h-4 accent-white cursor-pointer disabled:opacity-40"
                             title={allSelected ? 'Deselect all' : 'Select all'}
                           />
@@ -1988,7 +2011,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
                             type="checkbox"
                             checked={allSameAsAmount}
                             onChange={handleSameAsAll}
-                            disabled={rows.filter(r => isCreditAcct(r)).length === 0}
+                            disabled={!!onlyKeys || rows.filter(r => isCreditAcct(r)).length === 0}
                             className="w-4 h-4 accent-white cursor-pointer disabled:opacity-40"
                             title={allSameAsAmount ? 'Clear all amounts' : 'Fill all amounts'}
                           />
@@ -2002,7 +2025,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
                           <span>Already Paid</span>
                           <input
                             type="checkbox" aria-label="Already paid: all"
-                            checked={allPaidTicked} disabled={markable.length === 0}
+                            checked={allPaidTicked} disabled={!!onlyKeys || markable.length === 0}
                             onChange={() => setRows(prev => prev.map(r => canMarkPaid(r) ? tickPaid(r, !allPaidTicked) : r))}
                             className="w-4 h-4 accent-white cursor-pointer disabled:opacity-40"
                             title={allPaidTicked ? 'Untick all' : 'Tick all as already paid'}
@@ -2012,7 +2035,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((row, idx) => {
+                    {shown.map(({ row, idx }, n) => {
                       const isCredit = isCreditAcct(row)
                       const amt = displayAmt(row)
                       return (
@@ -2020,19 +2043,19 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
                           key={idx}
                           className={row.selected
                             ? 'bg-blue-50'
-                            : idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'
+                            : n % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'
                           }
                         >
                           <td className="px-3 py-3 border-b border-slate-100 text-center text-slate-500 text-sm">
                             {row.temppayment > 0 && (
                               <input
                                 type="checkbox"
-                                checked={row.selected}
+                                checked={row.selected} disabled={!!onlyKeys}
                                 onChange={() => handleSelectRow(idx)}
-                                className="w-4 h-4 accent-blue-600 cursor-pointer mr-1"
+                                className="w-4 h-4 accent-blue-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 mr-1"
                               />
                             )}
-                            {idx + 1}
+                            {n + 1}
                           </td>
                           <td className="px-3 py-3 border-b border-slate-100 whitespace-nowrap text-slate-600 text-sm">
                             {fmt(resolveDateStr(row))}
@@ -2082,9 +2105,9 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
                           <td className="px-3 py-3 border-b border-slate-100 text-center">
                             <input
                               type="checkbox"
-                              checked={row.sameAsAmount}
+                              checked={row.sameAsAmount} disabled={!!onlyKeys}
                               onChange={() => handleSameAsAmount(idx)}
-                              className="w-4 h-4 accent-emerald-600 cursor-pointer"
+                              className="w-4 h-4 accent-emerald-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                             />
                           </td>
                           <td className="px-3 py-3 border-b border-slate-100">
@@ -2119,7 +2142,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
                               <div className="flex flex-col items-center gap-1">
                                 <input
                                   type="checkbox" aria-label={`Already paid: ${row.c_number}`}
-                                  checked={!!row.alreadyPaid} disabled={!canMarkPaid(row)}
+                                  checked={!!row.alreadyPaid} disabled={!!onlyKeys || !canMarkPaid(row)}
                                   onChange={() => updateRow(idx, tickPaid(row, !row.alreadyPaid))}
                                   title={whyNotPaid(row) || 'Paid some other way: settle it without a voucher'}
                                   className="w-4 h-4 accent-violet-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
@@ -2163,7 +2186,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
                             type="checkbox"
                             checked={allSelected}
                             onChange={handleSelectAll}
-                            disabled={rowsWithPayment.length === 0}
+                            disabled={!!onlyKeys || rowsWithPayment.length === 0}
                             className="w-4 h-4 accent-amber-600 cursor-pointer disabled:opacity-40"
                             title={allSelected ? 'Deselect all' : 'Select all'}
                           />
@@ -2181,13 +2204,11 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
 
           {paidRows.length > 0 && (
             <div className="sticky bottom-3 z-20 shadow-lg flex items-center gap-3 flex-wrap rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900">
-              <span className="flex-1 min-w-[16rem]"><strong>{paidRows.length} ticked as already paid, ₹{fmtAmt(paidTotal)}.</strong> They move to the Already Paid History below, without making a voucher. Remarks are optional.</span>
+              <span className="flex-1 min-w-[16rem]"><strong>{paidRows.length} ticked as already paid, ₹{fmtAmt(paidTotal)}.</strong> They move to the Already Paid History at the bottom of this page, without making a voucher. Remarks are optional.</span>
               <Button variant="ghost" onClick={() => setRows(prev => prev.map(r => r.alreadyPaid ? tickPaid(r, false) : r))}>Clear</Button>
               <Button onClick={() => confirmMarkPaid(paidRows)} disabled={markingPaid}>{markingPaid ? 'Saving…' : 'Mark as Already Paid'}</Button>
             </div>
           )}
-
-          <AlreadyPaidList ledgerId={ledgerId} canUndo={voucherRights.canEdit} onUndone={() => reloadKeeping(rows)} />
 
           {/* Voucher Entry Form */}
           {rows.length > 0 && (
@@ -2473,6 +2494,8 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
               </div>
             </GlassCard>
           )}
+
+          <AlreadyPaidList ledgerId={ledgerId} canUndo={voucherRights.canEdit} onUndone={() => reloadKeeping(rows)} />
         </>
       )}
     </motion.div>

@@ -15,8 +15,9 @@ type SelectProps = Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'onChange
   buttonClassName?: string
 }
 
-function collectOptions(children: React.ReactNode): { value: string; label: string }[] {
-  const out: { value: string; label: string }[] = []
+// data-hint on an <option> is shown small and grey beside its label.
+function collectOptions(children: React.ReactNode): { value: string; label: string; hint?: string }[] {
+  const out: { value: string; label: string; hint?: string }[] = []
   React.Children.forEach(children, (child) => {
     if (!React.isValidElement(child)) return
     const el = child as React.ReactElement<any>
@@ -27,7 +28,7 @@ function collectOptions(children: React.ReactNode): { value: string; label: stri
     if (el.type !== 'option') return
     const label = React.Children.toArray(el.props.children).map((c) => String(c ?? '')).join('').trim()
     const value = el.props.value !== undefined ? String(el.props.value) : label
-    out.push({ value, label })
+    out.push({ value, label, hint: el.props['data-hint'] || undefined })
   })
   return out
 }

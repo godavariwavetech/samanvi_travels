@@ -8,6 +8,8 @@ import type { Column } from '@/components/shared'
 import { payrollService } from '@/services/payroll.service'
 import { formatDate } from '@/lib/utils'
 import { GroupBox } from './GroupBox'
+import { advancesColumn, arrearsColumn, extraFlags } from './salaryColumns'
+import { calendarMonth, periodEnding } from '@/lib/payPeriod'
 import { SalaryEditModal, salaryLock } from './SalaryEditModal'
 import { usePermissions } from '@/lib/usePermissions'
 
@@ -40,6 +42,12 @@ const rupees = (v: unknown) => `₹${money(v).toLocaleString('en-IN', { minimumF
 const monthName = (key: string) => { const [y, m] = key.split('-').map(Number); return `${MONTHS[m - 1]} ${y}` }
 // "Dec 2026 period (21 Nov – 20 Dec 2026)" or "Dec 2026 (calendar month)".
 const periodLabel = (r: any) => r.pay_type === 'monthly' ? `${monthName(r.period)} (month)` : `${monthName(r.period)} period`
+// The dates a month stands for: the pay period, and the calendar month of those paid monthly.
+const monthHint = (key: string, kind: '' | Kind) => {
+  const [y, m] = key.split('-').map(Number)
+  const duty = periodEnding(y, m).range, month = calendarMonth(y, m).range
+  return kind === 'Staff' || kind === 'Van Driver' ? month : kind ? duty : `${duty} (staff, VD: ${month})`
+}
 const sum = (rows: any[], k: string) => money(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0))
 
 export default function SalaryReportPage() {
@@ -54,6 +62,7 @@ export default function SalaryReportPage() {
 
   const all = useMemo(() => ((data?.data ?? []) as any[]).map((r) => ({
     ...r,
+    ...extraFlags(r),
     _kind: kindOf(r),
     _period: periodLabel(r),
     // Pending until Salary Payments posts it to a voucher; then the voucher's stage.
@@ -69,7 +78,7 @@ export default function SalaryReportPage() {
     .filter((r) => !kind || r._kind === kind)
     .sort((a, b) => String(b.period).localeCompare(String(a.period)) || KINDS.indexOf(a._kind) - KINDS.indexOf(b._kind) || String(a.name).localeCompare(String(b.name))),
   [inMonth, kind])
-  const boxes = KINDS.map((k) => { const list = inMonth.filter((r) => r._kind === k); return { kind: k, ...BOXES[k], count: list.length, total: sum(list, 'final_amount') } })
+  const boxes = KINDS.map((k) => { const list = inMonth.filter((r) => r._kind === k); return { kind: k, ...BOXES[k], count: list.length, total: sum(list, 'final_amount'), arrears: sum(list, 'arrears'), advances: sum(list, 'advances') } })
 
   const qc = useQueryClient()
   const { canEdit } = usePermissions()
@@ -121,23 +130,26 @@ export default function SalaryReportPage() {
     { label: 'Period', key: '_period', filterable: true, render: (v, r: any) => <div><div className="font-semibold text-slate-700 whitespace-nowrap">{String(v)}</div><div className="text-[11px] text-slate-400 whitespace-nowrap">{formatDate(r.fromdate)} – {formatDate(r.todate)}</div></div> },
     ...(hasDuty ? [{ label: 'Duties', key: 'duties', align: 'center', render: (v, row: any) => only('duty', row, v) }] as Column[] : []),
     ...(kind !== 'Staff' ? [{ label: 'Trips', key: 'trips', align: 'center', render: (v, row: any) => row.person_type === 'staff' ? <span className="text-slate-300">—</span> : row.pay_type === 'monthly' && row.target_trips ? `${Number(v)} / ${Number(row.target_trips)}` : Number(v) }] as Column[] : []),
+    // Van drivers are paid on trips, so days present and leaves are staff's only.
+    ...(hasMonthly && kind !== 'Van Driver' ? [
+      { label: 'Present', key: 'present_days', align: 'center', render: (v, row: any) => only('monthly', row, row._kind === 'Van Driver' ? null : v) },
+      { label: 'Leaves', key: 'absent_days', align: 'center', render: (v, row: any) => only('monthly', row, row._kind === 'Van Driver' ? null : v) },
+    ] as Column[] : []),
     ...(hasMonthly ? [
-      { label: 'Present', key: 'present_days', align: 'center', render: (v, row: any) => only('monthly', row, v) },
-      { label: 'Leaves', key: 'absent_days', align: 'center', render: (v, row: any) => only('monthly', row, v) },
       { label: 'Paid Days', key: 'paid_days', align: 'center', render: (v, row: any) => only('monthly', row, v) },
     ] as Column[] : []),
     { label: hasDuty && hasMonthly ? 'Rate / Monthly Salary' : hasMonthly ? 'Monthly Salary' : 'Rate / Duty', key: '_base', align: 'right', render: (v, r: any) => <span className="text-sm whitespace-nowrap">{rupees(v)}{r.pay_type === 'monthly' ? ' / month' : ' / duty'}</span> },
     { label: 'Earned', key: 'duty_amount', align: 'right', render: (v) => <span className="font-semibold">{rupees(v)}</span> },
-    { label: 'Arrears / Bonus', key: 'arrears', align: 'right', render: (v) => Number(v) ? <span className="text-emerald-700">+{rupees(v)}</span> : <span className="text-slate-300">—</span> },
-    { label: 'Advances / Deductions', key: 'advances', align: 'right', render: (v) => Number(v) ? <span className="text-red-600">−{rupees(v)}</span> : <span className="text-slate-300">—</span> },
+    arrearsColumn('Arrears / Bonus'),
+    advancesColumn('Advances / Deductions'),
     { label: 'Final', key: 'final_amount', align: 'right', render: (v) => <span className="font-extrabold text-emerald-700">{rupees(v)}</span> },
     { label: 'Status', key: '_status', filterable: true, render: (v, r: any) => <Badge variant={r.status === 'Paid' ? 'success' : String(r.c_number ?? '') ? 'info' : 'warning'}>{String(v)}</Badge> },
     { label: 'Payment Date', key: 'payment_date', render: (v) => v ? formatDate(v) : <span className="text-slate-300">—</span> },
   ]
   const footer = (list: any[]) => ({
     name: `${list.length} salar${list.length === 1 ? 'y' : 'ies'}`,
-    duty_amount: rupees(sum(list, 'duty_amount')), arrears: rupees(sum(list, 'arrears')),
-    advances: rupees(sum(list, 'advances')), final_amount: rupees(sum(list, 'final_amount')),
+    duty_amount: rupees(sum(list, 'duty_amount')), _arrears: rupees(sum(list, 'arrears')),
+    _advances: rupees(sum(list, 'advances')), final_amount: rupees(sum(list, 'final_amount')),
   })
 
   return (
@@ -145,11 +157,11 @@ export default function SalaryReportPage() {
       <PageHeader title="Salary Report" subtitle="Generated salaries for drivers, van drivers, helpers and staff" />
       <GlassCard className="p-4" colorBar="bg-gradient-to-r from-emerald-400 to-teal-500">
         <div className="flex items-end gap-3 flex-wrap">
-          <div>
+          <div className="w-full sm:w-[30rem]">
             <Label>Month</Label>
             <Select value={period} onChange={(e) => setPeriod(e.target.value)}>
               <option value="">All months</option>
-              {periods.map((p) => <option key={p} value={p}>{monthName(p)}</option>)}
+              {periods.map((p) => <option key={p} value={p} data-hint={monthHint(p, kind)}>{monthName(p)}</option>)}
             </Select>
           </div>
         </div>
@@ -162,6 +174,7 @@ export default function SalaryReportPage() {
         {boxes.map((b) => (
           <GroupBox key={b.kind} label={b.label} total={rupees(b.total)} Icon={b.icon} color={b.color} active={kind === b.kind}
             note={b.count ? `${b.count} salar${b.count === 1 ? 'y' : 'ies'}` : `None generated yet (${b.from})`} hint={b.hint}
+            details={[{ label: 'Arrears', value: rupees(b.arrears), className: 'text-emerald-700' }, { label: 'Advances', value: rupees(b.advances), className: 'text-red-600' }]}
             onClick={() => { setKind(kind === b.kind ? '' : b.kind); setColFilters({}); setPicked([]) }} />
         ))}
       </div>

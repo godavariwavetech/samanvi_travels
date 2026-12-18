@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
-import { CalendarCheck, CheckCircle2, XCircle, CircleDashed, Users, Save, CalendarRange, Undo2 } from 'lucide-react'
+import { CalendarCheck, CheckCircle2, XCircle, CircleDashed, Users, Save, CalendarRange, Undo2, Eraser } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { GlassCard, Button, Select, Label, Input, DataTable, Badge, PageHeader, TopNavTabs, DateRangePicker } from '@/components/shared'
@@ -58,10 +58,11 @@ export default function StaffAttendancePage() {
     setMarks((prev) => ({ ...prev, [id]: { ...(prev[id] ?? { status: '', remarks: '' }), ...patch } }))
     setDirty(true)
   }
-  const markAll = (status: Status) => {
+  // '' takes the mark (and its remarks) off again.
+  const markAll = (status: Status | '') => {
     setMarks((prev) => {
       const next = { ...prev }
-      staff.forEach((s) => { next[s.staff_id] = { ...(next[s.staff_id] ?? { remarks: '' }), status } })
+      staff.forEach((s) => { next[s.staff_id] = status ? { ...(next[s.staff_id] ?? { remarks: '' }), status } : { status: '', remarks: '' } })
       return next
     })
     setDirty(true)
@@ -73,12 +74,14 @@ export default function StaffAttendancePage() {
     return { total: staff.length, present, absent, notMarked: staff.length - present - absent }
   }, [staff, marks])
 
+  // Saved marks taken off on screen: Save removes them.
+  const removed = staff.filter((s) => s.status && !marks[s.staff_id]?.status)
   // Locked from the first click until the save settles: no double save.
   const savingRef = useRef(false)
   const { mutate: saveDay, isPending: saving } = useMutation({
     mutationFn: () => payrollService.saveStaffAttendance({
       date,
-      rows: staff.filter((s) => marks[s.staff_id]?.status).map((s) => ({ staff_id: s.staff_id, status: marks[s.staff_id].status, remarks: marks[s.staff_id].remarks })),
+      rows: staff.filter((s) => s.status || marks[s.staff_id]?.status).map((s) => ({ staff_id: s.staff_id, status: marks[s.staff_id]?.status ?? '', remarks: marks[s.staff_id]?.remarks ?? '' })),
     }),
     onSuccess: (res) => {
       if (res?.status !== 200) { toast.error(res?.message || 'Failed to save attendance'); return }
@@ -92,7 +95,8 @@ export default function StaffAttendancePage() {
   })
   const handleSave = () => {
     if (savingRef.current || saving) return
-    if (counts.present + counts.absent === 0) { toast.error('Mark at least one staff member Present or Absent'); return }
+    if (counts.present + counts.absent + removed.length === 0) { toast.error('Mark at least one staff member Present or Absent'); return }
+    if (removed.length && !window.confirm(`Remove the attendance of ${removed.length === 1 ? removed[0].name : `${removed.length} people`} on ${formatDate(date)}? The day becomes Not marked and is not paid.`)) return
     savingRef.current = true
     saveDay()
   }
@@ -120,6 +124,12 @@ export default function StaffAttendancePage() {
           <div className="flex items-center gap-2">
             {btn('Present', CheckCircle2, 'border-emerald-500 bg-emerald-500 text-white shadow-sm')}
             {btn('Absent', XCircle, 'border-red-500 bg-red-500 text-white shadow-sm')}
+            {st && (
+              <button type="button" onClick={() => setMark(r.staff_id, { status: '', remarks: '' })} aria-label={`Remove mark: ${r.name}`} title="Remove the mark (Not marked)"
+                className="inline-flex items-center gap-1 h-9 px-2 rounded-xl text-xs font-semibold text-slate-400 hover:bg-slate-100 hover:text-red-600 transition-all">
+                <Eraser className="w-4 h-4" /> Remove
+              </button>
+            )}
           </div>
         )
       },
@@ -212,11 +222,13 @@ export default function StaffAttendancePage() {
       label: 'Fill Row', key: '_fill', align: 'center',
       render: (_v, r: any) => {
         const open = dates.filter((d) => d <= today && markOf(r, d) === '')
+        const marked = dates.filter((d) => d <= today && markOf(r, d) !== '')
         const fill = (status: Status) => setCells(open.map((d) => ({ r, d, status })))
         return (
-          <div className="flex items-center gap-1" title="Fill this person's unmarked days">
+          <div className="flex items-center gap-1" title="All P / All A fill this person's unmarked days">
             <button type="button" disabled={!open.length} onClick={() => fill('Present')} className="h-7 px-2 rounded-md border border-emerald-300 bg-emerald-50 text-[11px] font-bold text-emerald-700 disabled:opacity-30">All P</button>
             <button type="button" disabled={!open.length} onClick={() => fill('Absent')} className="h-7 px-2 rounded-md border border-red-300 bg-red-50 text-[11px] font-bold text-red-700 disabled:opacity-30">All A</button>
+            <button type="button" disabled={!marked.length} onClick={() => setCells(marked.map((d) => ({ r, d, status: '' })))} title="Remove this person's marks in the month" className="h-7 px-2 rounded-md border border-slate-300 bg-slate-50 text-[11px] font-bold text-slate-600 disabled:opacity-30">Clear</button>
           </div>
         )
       },
@@ -262,11 +274,13 @@ export default function StaffAttendancePage() {
   })
   const handleSaveBulk = () => {
     if (bulkLock.current || savingBulk || !pendingCount) return
+    const off = Object.values(pending).filter((s) => s === '').length
+    if (off && !window.confirm(`${off} saved attendance mark${off === 1 ? '' : 's'} will be removed. Those days become Not marked and are not paid. Continue?`)) return
     bulkLock.current = true
     saveBulk()
   }
   const regStaff: any[] = regRes?.data ?? []
-  const markWholeDay = (status: Status) => {
+  const markWholeDay = (status: Status | '') => {
     if (!wholeDay) { toast.error('Pick the date to mark'); return }
     setCells(regStaff.map((r) => ({ r, d: wholeDay, status })))
   }
@@ -303,13 +317,14 @@ export default function StaffAttendancePage() {
             <div className="ml-auto flex items-center gap-2 flex-wrap">
               <Button variant="ghost" onClick={() => markAll('Present')} disabled={!staff.length}><CheckCircle2 className="w-4 h-4 text-emerald-600" /> All Present</Button>
               <Button variant="ghost" onClick={() => markAll('Absent')} disabled={!staff.length}><XCircle className="w-4 h-4 text-red-600" /> All Absent</Button>
+              <Button variant="ghost" onClick={() => markAll('')} disabled={!(counts.present + counts.absent)}><Eraser className="w-4 h-4 text-slate-500" /> Remove All</Button>
               <Button onClick={handleSave} disabled={saving || !dirty}>
                 <Save className="w-4 h-4" /> {saving ? 'Saving…' : dirty ? 'Save Attendance' : 'Saved'}
               </Button>
             </div>
           </div>
           <p className="text-xs text-slate-500 mt-3">
-            Every day is a working day. A day left Not Marked is not counted as present. Attendance can be corrected at any time.
+            Every day is a working day. A day left Not Marked is not counted as present. Attendance can be corrected at any time: <strong>Remove</strong> takes a mark off when you press Save.
           </p>
         </GlassCard>
 
@@ -339,7 +354,7 @@ export default function StaffAttendancePage() {
               <span className="inline-block w-4 h-4 rounded bg-emerald-500 align-middle mr-1" /> Present
               <span className="inline-block w-4 h-4 rounded bg-red-500 align-middle ml-3 mr-1" /> Absent
               <span className="inline-block w-4 h-4 rounded bg-slate-100 align-middle ml-3 mr-1" /> Not marked.
-              {' '}Click a day to change it (P → A → –); <strong>All P / All A</strong> fill a person's unmarked days. Changed cells have an amber ring until you press Save.
+              {' '}Click a day to change it (P → A → –); <strong>All P / All A</strong> fill a person's unmarked days and <strong>Clear</strong> removes their marks. Changed cells have an amber ring until you press Save.
               {' '}Amount = Monthly Salary ÷ {dates.length} days in the month × Present days; set each Monthly Salary here (saved when you leave the box). Van drivers are paid on trips per day too, so their amount is on Monthly Salaries.
             </p>
           </div>
@@ -353,6 +368,7 @@ export default function StaffAttendancePage() {
             </div>
             <Button variant="ghost" onClick={() => markWholeDay('Present')} disabled={!wholeDay}><CheckCircle2 className="w-4 h-4 text-emerald-600" /> Everyone Present</Button>
             <Button variant="ghost" onClick={() => markWholeDay('Absent')} disabled={!wholeDay}><XCircle className="w-4 h-4 text-red-600" /> Everyone Absent</Button>
+            <Button variant="ghost" onClick={() => markWholeDay('')} disabled={!wholeDay}><Eraser className="w-4 h-4 text-slate-500" /> Remove Marks</Button>
             <Button variant="ghost" onClick={fillAllUnmarked} disabled={!regStaff.length}><CheckCircle2 className="w-4 h-4 text-emerald-600" /> All Unmarked Days → Present</Button>
             <div className="ml-auto flex items-center gap-2">
               {pendingCount > 0 && <span className="text-sm font-semibold text-amber-700">{pendingCount} unsaved change{pendingCount === 1 ? '' : 's'}</span>}
