@@ -972,6 +972,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fyMin, fyMax])
   const [rows, setRows] = useState<TxRow[]>([])
+  const keepTyped = useRef<TxRow[] | null>(null)
   const [creditEntries, setCreditEntries] = useState<CreditEntry[]>([])
   const [voucherForm, setVoucherForm] = useState(() => ({
     vouchertype: '' as any,
@@ -1067,7 +1068,11 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
     try {
       const histRes = await accountingService.getPayablesPaymentHistory({ source_table: row.source_table || '', source_id: row.id })
       const history: PaymentHistoryEntry[] = histRes?.data ?? []
-      const lastSettlement = [...history].reverse().find((h: PaymentHistoryEntry) => h.action === 'settled')
+      // The latest voucher still holding this row: not an Already Paid mark (no
+      // voucher to edit), and not one whose payment was reversed since.
+      const newest = [...history].reverse()
+      const lastSettlement = newest.find((h: PaymentHistoryEntry, i) => h.action === 'settled' && !isAlreadyPaidRef(h.c_number)
+        && !newest.slice(0, i).some(x => x.c_number === h.c_number && x.action === 'reversed'))
       if (!lastSettlement?.c_number) { toast.error('No settlement found for this row'); return }
 
       const detailRes = await accountingService.getRefDetails({ c_number: lastSettlement.c_number, source_table: 'mainvoucher_subt', user_id: userId })
@@ -1190,7 +1195,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
     // amount would revert to the row's raw (non-edit-specific) balance,
     // looking like the amount randomly changing. Once an edit session has
     // been initialized, leave it alone.
-    if (editVoucher && settledMergeApplied.current) return
+    // (Rows that came back since, e.g. an undone Already Paid, are added.)
     const data = searchData?.data ?? searchData
     const tx = data?.transactions ?? {}
     const all = [
@@ -1241,6 +1246,29 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
           selected: false,
         }
       })
+    const keyOf = (r: TxRow) => `${r.source_table}-${r.id}`
+    if (editVoucher && settledMergeApplied.current) {
+      setRows(prev => {
+        const have = new Set(prev.map(keyOf))
+        const back = built.filter(r => !have.has(keyOf(r)))
+        return back.length ? [...prev, ...back] : prev
+      })
+      return
+    }
+    // Marking or undoing one row reloads the list; what was typed on the other
+    // rows stays.
+    const typed = keepTyped.current
+    keepTyped.current = null
+    if (typed) {
+      const old = new Map(typed.map(r => [keyOf(r), r]))
+      setRows(built.map(r => {
+        const o = old.get(keyOf(r))
+        return o && o.originalBalance === r.originalBalance
+          ? { ...r, payablesremarks: o.payablesremarks, sameAsAmount: o.sameAsAmount, alreadyPaid: o.alreadyPaid, temppayment: o.temppayment, tempbalance: o.tempbalance, selected: o.selected }
+          : r
+      }))
+      return
+    }
     setRows(built)
     // Editing an existing voucher restores its own credit entries via a
     // dedicated effect once expenseList loads — don't clear them here.
@@ -1378,30 +1406,48 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
 
   // ── Already Paid ────────────────────────────────────────────────────────
   // Ticked rows were paid some other way: they are settled with no voucher, so
-  // ticking one clears any payment typed on it.
+  // ticking one clears any payment typed on it. While a voucher is being edited
+  // its own rows can't be marked (they are what it pays); the others can.
   const voucherRights = usePermissions('/accounting/voucher')
-  const canMarkPaid = (r: TxRow) => voucherRights.canAdd && !editVoucher && isCreditAcct(r) && displayAmt(r) > 0
-  const paidRows = editVoucher ? [] : rows.filter(r => r.alreadyPaid)
+  const rowKey = (r: { source_table?: string; id: number }) => `${r.source_table}-${r.id}`
+  const voucherRowKeys = useMemo(() => new Set(settledRows.map(rowKey)), [settledRows])
+  const whyNotPaid = (r: TxRow): string =>
+    !isCreditAcct(r) || !(displayAmt(r) > 0) ? 'Nothing to pay on this row'
+      : !voucherRights.canAdd ? 'You need the Voucher Entry Add right'
+        : editVoucher && settledRowsData === undefined ? 'Loading this voucher…'
+          : editVoucher && voucherRowKeys.has(rowKey(r)) ? `Paid by ${editVoucher.c_number}, the voucher being edited`
+            : ''
+  const canMarkPaid = (r: TxRow) => !whyNotPaid(r)
+  const paidRows = rows.filter(r => r.alreadyPaid && canMarkPaid(r))
   const paidTotal = paidRows.reduce((s, r) => s + displayAmt(r), 0)
   const tickPaid = (r: TxRow, on: boolean): TxRow => ({ ...r, alreadyPaid: on, sameAsAmount: false, temppayment: 0, tempbalance: 0, selected: false })
   const markable = rows.filter(canMarkPaid)
   const allPaidTicked = markable.length > 0 && markable.every(r => r.alreadyPaid)
   const { mutate: markPaid, isPending: markingPaid } = useMutation({
-    mutationFn: () => accountingService.markAlreadyPaid({
+    mutationFn: (list: TxRow[]) => accountingService.markAlreadyPaid({
       ledger_id: ledgerId,
-      rows: paidRows.map(r => ({ source_table: r.source_table || '', source_id: r.id, due: displayAmt(r), remarks: r.payablesremarks, date: String(resolveDateStr(r)) })),
+      rows: list.map(r => ({ source_table: r.source_table || '', source_id: r.id, due: displayAmt(r), remarks: r.payablesremarks, date: String(resolveDateStr(r)) })),
     }),
-    onSuccess: (res: any) => {
+    onSuccess: (res: any, list) => {
       if (res?.status !== 200) { toast.error(res?.message || 'Could not mark as already paid'); return }
       toast.success(res.message)
-      refetch()
+      const gone = new Set(list.map(rowKey))
+      const left = rows.filter(r => !gone.has(rowKey(r)))
+      setRows(left)
+      reloadKeeping(left)
       qc.invalidateQueries({ queryKey: ['payables-already-paid'] })
     },
     onError: (e: any) => toast.error(e?.response?.data?.msg || 'Server error'),
   })
-  const confirmMarkPaid = () => {
-    if (markingPaid || !paidRows.length) return
-    if (window.confirm(`Mark ${paidRows.length} transaction${paidRows.length === 1 ? '' : 's'} (₹${fmtAmt(paidTotal)}) as already paid? No voucher is made.`)) markPaid()
+  // Marks the given rows: all the ticked ones, or just one from its own button.
+  const confirmMarkPaid = (list: TxRow[]) => {
+    if (markingPaid || !list.length) return
+    const what = list.length === 1 ? list[0].c_number : `${list.length} transactions`
+    if (window.confirm(`Mark ${what} (₹${fmtAmt(list.reduce((s, r) => s + displayAmt(r), 0))}) as already paid? No voucher is made.`)) markPaid(list)
+  }
+  const reloadKeeping = (list: TxRow[]) => {
+    if (!editVoucher) keepTyped.current = list
+    refetch()
   }
 
   const handleSelectRow = (idx: number) => {
@@ -1566,6 +1612,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
     onSuccess: (res: any) => {
       if (res?.status === 200) {
         toast.success('Voucher submitted successfully!')
+        keepTyped.current = null
         refetch()
         setCreditEntries([])
         setCreditAddForm({ ledger_id: '', amount: '' })
@@ -2065,13 +2112,28 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
                             />
                           </td>
                           <td className="px-3 py-3 border-b border-slate-100 text-center">
-                            <input
-                              type="checkbox" aria-label={`Already paid: ${row.c_number}`}
-                              checked={!!row.alreadyPaid} disabled={!canMarkPaid(row)}
-                              onChange={() => updateRow(idx, tickPaid(row, !row.alreadyPaid))}
-                              title={canMarkPaid(row) ? 'Paid some other way: settle it without a voucher' : editVoucher ? 'Not while editing a voucher' : voucherRights.canAdd ? 'Nothing to pay on this row' : 'You need the Voucher Entry Add right'}
-                              className="w-4 h-4 accent-violet-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
-                            />
+                            {!isCredit || !(amt > 0) ? (
+                              <span className="text-slate-300" title={whyNotPaid(row)}>—</span>
+                            ) : (
+                              <div className="flex flex-col items-center gap-1">
+                                <input
+                                  type="checkbox" aria-label={`Already paid: ${row.c_number}`}
+                                  checked={!!row.alreadyPaid} disabled={!canMarkPaid(row)}
+                                  onChange={() => updateRow(idx, tickPaid(row, !row.alreadyPaid))}
+                                  title={whyNotPaid(row) || 'Paid some other way: settle it without a voucher'}
+                                  className="w-4 h-4 accent-violet-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                                />
+                                {row.alreadyPaid && canMarkPaid(row) && (
+                                  <button
+                                    type="button" disabled={markingPaid} onClick={() => confirmMarkPaid([row])}
+                                    title="Mark only this record as already paid"
+                                    className="rounded-lg bg-violet-600 px-2 py-1 text-[11px] font-semibold text-white whitespace-nowrap hover:bg-violet-700 disabled:opacity-50"
+                                  >
+                                    Mark paid
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </td>
                         </tr>
                       )
@@ -2117,14 +2179,14 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
           )}
 
           {paidRows.length > 0 && (
-            <div className="flex items-center gap-3 flex-wrap rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900">
+            <div className="sticky bottom-3 z-20 shadow-lg flex items-center gap-3 flex-wrap rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900">
               <span className="flex-1 min-w-[16rem]"><strong>{paidRows.length} ticked as already paid, ₹{fmtAmt(paidTotal)}.</strong> They leave this list without making a voucher. Type a remark first if you want it in the history.</span>
               <Button variant="ghost" onClick={() => setRows(prev => prev.map(r => r.alreadyPaid ? tickPaid(r, false) : r))}>Clear</Button>
-              <Button onClick={confirmMarkPaid} disabled={markingPaid}>{markingPaid ? 'Saving…' : 'Mark as Already Paid'}</Button>
+              <Button onClick={() => confirmMarkPaid(paidRows)} disabled={markingPaid}>{markingPaid ? 'Saving…' : 'Mark as Already Paid'}</Button>
             </div>
           )}
 
-          <AlreadyPaidList ledgerId={ledgerId} canUndo={voucherRights.canEdit} onUndone={() => refetch()} />
+          <AlreadyPaidList ledgerId={ledgerId} canUndo={voucherRights.canEdit} onUndone={() => reloadKeeping(rows)} />
 
           {/* Voucher Entry Form */}
           {rows.length > 0 && (

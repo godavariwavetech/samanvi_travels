@@ -51,6 +51,16 @@ function setSettledBy(conn, table, id, ref) {
   return run(conn, "INSERT INTO payables_settled_links (source_table, source_id, c_number) VALUES ('expensive_details', ?, ?) ON DUPLICATE KEY UPDATE c_number = VALUES(c_number)", [id, ref]);
 }
 
+// The latest voucher still holding a share of a marked row. Not simply the one
+// before the mark: that voucher may have been rejected since.
+async function lastHolder(conn, m, ref) {
+  const hist = await run(conn, 'SELECT c_number, action FROM payables_payment_history WHERE source_table = ? AND source_id = ? ORDER BY id', [m.source_table, m.source_id]);
+  const holding = new Map();
+  hist.forEach(h => { holding.delete(h.c_number); if (h.action === 'settled' && h.c_number !== ref) holding.set(h.c_number, true); });
+  const last = [...holding.keys()].pop();
+  return last || (hist.some(h => h.c_number === m.prev_settled_by) ? null : m.prev_settled_by);
+}
+
 async function inTransaction(pool, work) {
   const conn = await new Promise((resolve, reject) => pool.getConnection((e, c) => e ? reject(e) : resolve(c)));
   try {
@@ -97,7 +107,36 @@ async function mark(pool, auth, data) {
   });
 }
 
-const list = (pool, ledgerId) => run(pool, `SELECT p.*, CONCAT('AP', LPAD(p.id, 5, '0')) AS ap_number FROM payables_already_paid p WHERE p.ledger_id = ? ORDER BY p.id DESC`, [Number(ledgerId) || 0]);
+// replaced = 1: the transaction was deleted or filed again after it was marked,
+// so the mark no longer covers anything that is due now.
+async function list(pool, ledgerId) {
+  const rows = await run(pool, `SELECT p.*, CONCAT('AP', LPAD(p.id, 5, '0')) AS ap_number FROM payables_already_paid p WHERE p.ledger_id = ? ORDER BY p.id DESC`, [Number(ledgerId) || 0]);
+  for (const table of TABLES) {
+    const own = rows.filter(r => r.source_table === table);
+    if (!own.length) continue;
+    const live = new Set((await run(pool, `SELECT id FROM ${table} WHERE d_in = 0 AND id IN (?)`, [own.map(r => r.source_id)])).map(r => r.id));
+    own.forEach(r => { r.replaced = live.has(r.source_id) ? 0 : 1; });
+  }
+  return rows;
+}
+
+// A Payables screen left open can still offer a row that was marked meanwhile.
+// Returns the reference of the first such row in a voucher about to be saved,
+// so the same due is not paid twice. `held` is what the voucher being edited
+// may use of each row it already settled (getpayablessettledrowsMdl).
+async function overpaidRow(pool, selected, held) {
+  for (const r of Array.isArray(selected) ? selected : []) {
+    if (!TABLES.includes(r.source_table)) continue;
+    const marks = await run(pool, 'SELECT id FROM payables_already_paid WHERE source_table = ? AND source_id = ? AND undone_at IS NULL LIMIT 1', [r.source_table, Number(r.id) || 0]);
+    if (!marks.length) continue;
+    const line = (await run(pool, `SELECT * FROM ${r.source_table} WHERE id = ? AND d_in = 0`, [r.id]))[0];
+    if (!line) continue;
+    const own = (held || []).find(h => h.source_table === r.source_table && Number(h.id) === Number(r.id));
+    const open = own ? Number(own.available_balance) : Number(line.isedited) ? Number(line.balance) : Number(line.amount);
+    if (round(Number(r.payment) + Number(r.balance)) > round(open)) return line.c_number;
+  }
+  return null;
+}
 
 // Puts back exactly the amount that was marked, so a part paid by a voucher
 // stays paid. (Not worked out again from the payment history, which on older
@@ -117,7 +156,7 @@ async function undo(pool, auth, data) {
     const due = round(Math.min(Number(line.amount), Number(line.balance) + Number(m.amount)));
     const paid = round(Number(line.amount) - due);
     await run(conn, `UPDATE ${table} SET payment = ?, balance = ?, isedited = ?, payablesremarks = NULL WHERE id = ?`, [paid, due, paid > 0 ? 1 : 0, line.id]);
-    if (await settledBy(conn, table, line) === ref) await setSettledBy(conn, table, line.id, paid > 0 ? m.prev_settled_by : null);
+    if (await settledBy(conn, table, line) === ref) await setSettledBy(conn, table, line.id, paid > 0 ? await lastHolder(conn, m, ref) : null);
     await run(conn, "INSERT INTO payables_payment_history (source_table, source_id, c_number, payment, balance_after, action, created_by_id, created_by_name) VALUES (?, ?, ?, ?, ?, 'reversed', ?, ?)",
       [table, line.id, ref, m.amount, due, String(user.id), user.name]);
   });
@@ -132,4 +171,4 @@ async function eventsFor(pool, reference) {
   ]);
 }
 
-module.exports = { createTable, mark, list, undo, eventsFor, isMark };
+module.exports = { createTable, mark, list, overpaidRow, undo, eventsFor, isMark };

@@ -32,7 +32,7 @@ export function AlreadyPaidList({ ledgerId, canUndo, onUndone }: { ledgerId: num
     },
     onError: (e: any) => toast.error(e?.response?.data?.msg || 'Server error'),
   })
-  const rows = ((data?.data ?? []) as any[]).map((r) => ({ ...r, _state: r.undone_at ? 'Undone' : 'Already paid' }))
+  const rows = ((data?.data ?? []) as any[]).map((r) => ({ ...r, _state: r.undone_at ? 'Undone' : r.replaced ? 'No longer applies' : 'Already paid' }))
   if (!rows.length) return null
 
   const columns: Column[] = [
@@ -43,14 +43,14 @@ export function AlreadyPaidList({ ledgerId, canUndo, onUndone }: { ledgerId: num
     { label: 'Amount', key: 'amount', align: 'right', render: (v) => <span className="font-bold">{amount(v)}</span> },
     { label: 'Remarks', key: 'remarks', render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
     { label: 'Marked By', key: 'marked_by_name', filterable: true, render: (v, r: any) => <div><div>{String(v ?? '—')}</div><div className="text-[11px] text-slate-400 whitespace-nowrap">{formatDateTime(r.marked_at)}</div></div> },
-    { label: 'Status', key: '_state', filterable: true, render: (v, r: any) => <div><Badge variant={r.undone_at ? 'slate' : 'success'}>{String(v)}</Badge>{r.undone_at && <div className="text-[11px] text-slate-400 mt-0.5">{r.undone_by_name} · {formatDateTime(r.undone_at)}<br />{r.undo_reason}</div>}</div> },
-    { label: '', key: '_undo', render: (_v, r: any) => canUndo && !r.undone_at ? (
+    { label: 'Status', key: '_state', filterable: true, render: (v, r: any) => <div><Badge variant={r.undone_at || r.replaced ? 'slate' : 'success'}>{String(v)}</Badge>{!r.undone_at && !!r.replaced && <div className="text-[11px] text-slate-400 mt-0.5">The record was deleted or filed again later</div>}{r.undone_at && <div className="text-[11px] text-slate-400 mt-0.5">{r.undone_by_name} · {formatDateTime(r.undone_at)}<br />{r.undo_reason}</div>}</div> },
+    { label: '', key: '_undo', render: (_v, r: any) => canUndo && !r.undone_at && !r.replaced ? (
       <button type="button" disabled={isPending} className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-50"
         onClick={() => askReason({ title: 'Undo already paid', subject: `${r.ref_number} (${amount(r.amount)}) becomes due again`, confirmLabel: 'Undo', danger: true, onConfirm: (reason) => undo({ id: r.id, reason }) })}>Undo</button>
     ) : null },
   ]
   return (
     <DataTable title="Already Paid History" icon={<CheckCheck className="w-5 h-5 text-violet-500" />} columns={columns} data={rows} actions={[]}
-      footer={(list: any[]) => ({ ref_number: 'Total already paid', amount: amount(list.filter((r) => !r.undone_at).reduce((s, r) => s + Number(r.amount), 0)) })} />
+      footer={(list: any[]) => ({ ref_number: 'Total already paid', amount: amount(list.filter((r) => !r.undone_at && !r.replaced).reduce((s, r) => s + Number(r.amount), 0)) })} />
   )
 }

@@ -5907,10 +5907,23 @@ exports.getbetadataCtrl = function (req, res) {
 };
 //payables ctrls---------------
 
+// Refuses a voucher that would pay a row already marked as Already Paid.
+function alreadyPaidGuard(res, selected, held, next) {
+  require('../utils/alreadyPaid').overpaidRow(sqldb, selected, held).then(
+    ref => ref
+      ? res.send({ status: 409, message: `${ref} was marked as already paid. Refresh and try again.` })
+      : next(),
+    err => {
+      console.error('[already paid] voucher check:', err.message);
+      res.status(500).json({ status: 500, message: 'Server Error' });
+    });
+}
+
 exports.submitpayablesvoucherentryCtrl = function (req, res) {
   const { encryptedPayload, signature } = req.body;
   const data = decryptPayload(encryptedPayload);
 
+  alreadyPaidGuard(res, data.selectedledgerdata, null, function () {
   appmdl.todayVoucherCountMdl(async function (err, cresults1) {
     if (err) {
       //console.log()"err " + err);
@@ -5989,6 +6002,7 @@ exports.submitpayablesvoucherentryCtrl = function (req, res) {
           });
       });
   });
+  });
 };
 
 // Edits an existing payables voucher in place — same soft-versioning pattern
@@ -6018,6 +6032,9 @@ exports.updatepayablesvoucherentryCtrl = function (req, res) {
 
     guardApprovedVoucher(req.auth && req.auth.usid, c_number, function (denied) {
     if (denied) return res.status(denied.code).json({ status: denied.code, message: denied.message });
+    appmdl.getpayablessettledrowsMdl({ c_number }, function (heldErr, held) {
+    if (heldErr) return res.status(500).json({ status: 500, message: 'Server Error' });
+    alreadyPaidGuard(res, data.selectedledgerdata, held, function () {
     appmdl.deletevouchertypebill(data, function (err) {
       if (err) {
         console.error('[updatepayablesvoucherentry] deletevouchertypebill failed:', err);
@@ -6068,6 +6085,8 @@ exports.updatepayablesvoucherentryCtrl = function (req, res) {
           });
         });
       });
+    });
+    });
     });
     });
   } catch (e) {
