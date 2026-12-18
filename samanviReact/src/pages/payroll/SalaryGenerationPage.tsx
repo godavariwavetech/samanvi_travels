@@ -1,16 +1,17 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { motion } from 'motion/react'
-import { Calculator, Search, Users, TrendingUp, Wallet, PauseCircle, CalendarRange, History, AlertTriangle, Bell, FileCheck2, RefreshCw, X, Save } from 'lucide-react'
+import { Calculator, Search, Users, TrendingUp, Wallet, PauseCircle, CalendarRange, History, AlertTriangle, Bell, FileCheck2, RefreshCw } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { GlassCard, Button, Select, Label, Input, DataTable, Badge, PageHeader, FormModal, useEditReason, TopNavTabs } from '@/components/shared'
+import { GlassCard, Button, Select, Label, Input, DataTable, Badge, PageHeader, TopNavTabs } from '@/components/shared'
 import type { Column } from '@/components/shared'
 import { payrollService } from '@/services/payroll.service'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
 import { periodEnding, recentPeriods } from '@/lib/payPeriod'
 import { GeneratedSwitch, SalaryPostBar, canPost, voucherCell } from './SalaryPostBar'
+import { SalaryEditModal } from './SalaryEditModal'
 import { SalaryVouchers, useSalaryVouchers } from './SalaryVouchers'
 import { PersonDutiesModal, type DutiesTarget } from './PersonDutiesModal'
 
@@ -239,8 +240,6 @@ export default function SalaryGenerationPage() {
   const [inputs, setInputs] = useState<Record<string, SalaryInputs>>({})
   const [picked, setPicked] = useState<any[]>([])
   const [editing, setEditing] = useState<any | null>(null)
-  const [editForm, setEditForm] = useState<SalaryInputs>(blankInputs)
-  const editReason = useEditReason(!!editing)
 
   const selected = periods.find((p) => p.key === filter.period) ?? periods[0]
 
@@ -435,18 +434,6 @@ export default function SalaryGenerationPage() {
     onError: () => toast.error('Server error'),
   })
 
-  const openEdit = (row: any) => {
-    setEditing(row)
-    setEditForm({ arrears: String(Number(row.arrears) || ''), advances: String(Number(row.advances) || ''), remarks: String(row.remarks ?? '') })
-  }
-  const saveEdit = () => {
-    if (!editing || updating) return
-    if (!editReason.check()) return
-    if (money(editForm.arrears) < 0 || money(editForm.advances) < 0) { toast.error('Arrears and advances cannot be negative'); return }
-    updateSalary({ id: editing.id, arrears: money(editForm.arrears), advances: money(editForm.advances), remarks: editForm.remarks, reason: editReason.reason })
-  }
-  const editFinal = editing ? money(Number(editing.duty_amount) + money(editForm.arrears) - money(editForm.advances)) : 0
-
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
       <PageHeader title="Salary Generation" subtitle="Duties per bus driver / helper for the pay period (21st to 20th of next month)" />
@@ -631,14 +618,15 @@ export default function SalaryGenerationPage() {
         columns={genColumns}
         data={paymentRows}
         loading={genLoading}
-        actions={['edit', 'approve', 'delete']}
+        actions={['edit', 'regenerate', 'approve', 'delete']}
         tableTop={showDone ? undefined : <SalaryPostBar picked={postRows} onDone={() => { setPostPicked([]); setTab('Generated Vouchers') }} />}
         selectable={!showDone}
         rowKey={(r: any) => `${r.id}|${r.status}|${r.voucher_label}`}
         onSelectionChange={(sel) => setPostPicked(sel.filter(canPost))}
         rowActionAllowed={(a, r: any) => r.status !== 'Paid' && (a !== 'approve' || !!r.c_number)}
         onAction={(action, row: any) => {
-          if (action === 'edit') openEdit(row)
+          if (action === 'edit') setEditing(row)
+          else if (action === 'regenerate') { if (window.confirm(`Regenerate ${row.name}'s salary from the latest trips? Arrears, advances and remarks are kept.`)) updateSalary({ id: row.id, refresh: true }) }
           else if (action === 'approve') { if (window.confirm(`Mark ${row.name}'s salary (${row.c_number}, ${rupees(row.final_amount)}) as paid? A paid salary cannot be changed.`)) updateSalary({ id: row.id, action: 'pay' }) }
           else if (action === 'delete') deleteSalary(row)
         }}
@@ -724,40 +712,11 @@ export default function SalaryGenerationPage() {
       {dutiesFor && <PersonDutiesModal target={dutiesFor} onClose={() => setDutiesFor(null)} />}
 
       {editing && (
-        <FormModal size="lg">
-          <GlassCard className="p-6">
-            <div className="flex justify-between items-center mb-4">
-              <h2 className="text-lg font-bold text-slate-800">Edit Salary <span className="font-mono text-blue-700">{editing.c_number || ''}</span></h2>
-              <button onClick={() => setEditing(null)} className="text-slate-400 hover:text-red-500 p-1" title="Close"><X className="w-5 h-5" /></button>
-            </div>
-            <div className="mb-4 text-sm text-slate-600">
-              {employeeCell(editing.name, editing)} · {editing.role_label} · {editing.period_label}
-              <div className="mt-1">Trips <strong>{editing.trips}</strong>, Duties <strong>{editing.duties}</strong>, Halts <strong>{editing.halts}</strong>, Duty Amount <strong>{rupees(editing.duty_amount)}</strong></div>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Arrears / Bonus (₹)</Label>
-                <Input type="number" min={0} value={editForm.arrears} onChange={(e) => setEditForm({ ...editForm, arrears: e.target.value })} placeholder="0" />
-              </div>
-              <div>
-                <Label>Advances / Deductions (₹)</Label>
-                <Input type="number" min={0} value={editForm.advances} onChange={(e) => setEditForm({ ...editForm, advances: e.target.value })} placeholder="0" />
-              </div>
-              <div className="md:col-span-2">
-                <Label>Remarks</Label>
-                <Input value={editForm.remarks} onChange={(e) => setEditForm({ ...editForm, remarks: e.target.value })} placeholder="Remarks" />
-              </div>
-            </div>
-            <div className="mt-4 text-right text-sm">Final Amount: <span className="text-lg font-extrabold text-emerald-600">{rupees(editFinal)}</span></div>
-            <div className="mt-3">{editReason.field}</div>
-            <div className="flex justify-center gap-3 pt-4">
-              <Button variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
-              <Button onClick={saveEdit} disabled={updating || !editReason.ok} className="px-10">
-                <Save className="w-4 h-4" /> {updating ? 'Saving…' : 'Save'}
-              </Button>
-            </div>
-          </GlassCard>
-        </FormModal>
+        <SalaryEditModal key={editing.id} row={editing} saving={updating} onSave={updateSalary} onClose={() => setEditing(null)}
+          details={<>
+            {employeeCell(editing.name, editing)} · {editing.role_label} · {editing.period_label}
+            <div className="mt-1">Trips <strong>{editing.trips}</strong>, Duties <strong>{editing.duties}</strong>, Halts <strong>{editing.halts}</strong>, Duty Amount <strong>{rupees(editing.duty_amount)}</strong></div>
+          </>} />
       )}
     </motion.div>
   )

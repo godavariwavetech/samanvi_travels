@@ -1,0 +1,29 @@
+import type { LucideIcon } from 'lucide-react'
+import { cn } from '@/lib/utils'
+
+// A clickable box for one group of people (Drivers, VD, Helpers, Staff): the
+// group's total, and how many it covers. The picked one is outlined.
+export function GroupBox({ label, total, note, hint, Icon, color, active, onClick }: {
+  label: string
+  total: string
+  note: string
+  hint?: string
+  Icon: LucideIcon
+  color: string
+  active: boolean
+  onClick: () => void
+}) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={active}
+      className={cn('text-left rounded-2xl border bg-white/80 p-4 flex items-center gap-3 transition-all hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400',
+        active ? 'border-blue-500 ring-2 ring-blue-500/30 shadow-md' : 'border-slate-200')}>
+      <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${color} flex items-center justify-center flex-shrink-0`}><Icon className="w-5 h-5 text-white" /></div>
+      <div className="min-w-0">
+        <div className="text-sm font-bold text-slate-700">{label}</div>
+        <div className="text-xl font-black text-slate-800">{total}</div>
+        <div className="text-xs text-slate-500 font-semibold">{note}</div>
+        {hint && <div className="text-[11px] text-slate-400 mt-0.5">{hint}</div>}
+      </div>
+    </button>
+  )
+}

@@ -3823,6 +3823,7 @@ exports.tripExpenseLockMdl = function (c_number, callback) {
       var r = rows && rows[0];
       if (!r) return callback(null, '');
       if (Number(r.admin_status) === 1) return callback(null, 'This trip is approved - its expense can no longer be changed');
+      if (Number(r.admin_status) === 2) return callback(null, 'This trip was rejected - reopen it in Trip Approvals before changing its expense');
       if (Number(r.voucher_status) === 1) return callback(null, 'Voucher ' + r.voucher_number + ' for this trip is already approved - reopen it in Voucher Approvals before changing the expense');
       callback(null, '');
     });
@@ -6388,12 +6389,14 @@ ORDER BY
 };
 
 exports.deletetripcreatedMdl = function (reqdata, callback) {
-  // Soft delete (d_in = 1) of a trip with its expense and ledger rows. An
-  // approved trip is in the books, so only an approved editor (Super Admin,
-  // DSP) may delete it; its ledger lines and any linked voucher go with it.
+  // Soft delete (d_in = 1) of a trip with its expense and ledger rows. Once the
+  // trip has moved past creation (authorized, filed, approved or rejected) only
+  // an approved editor (Super Admin, DSP) may delete it; its ledger lines and
+  // any linked voucher go with it.
   var id = Number(reqdata && reqdata.id);
   if (!id) return callback(null, { refused: 'No trip given' });
-  sqldb.query('SELECT id, c_number, admin_status, voucher_number FROM trip_created WHERE id = ? AND d_in = 0', [id], function (err, rows) {
+  var authorizedSel = tripAuthTable.present ? '(SELECT COUNT(*) FROM trip_authorizations ta WHERE ta.c_number = t.c_number)' : '0';
+  sqldb.query('SELECT t.id, t.c_number, t.status, t.admin_status, t.voucher_number, ' + authorizedSel + ' AS authorized FROM trip_created t WHERE t.id = ? AND t.d_in = 0', [id], function (err, rows) {
     if (err) return callback(err);
     if (!rows.length) return callback(null, { refused: 'Trip not found or already deleted' });
     var trip = rows[0];
@@ -6421,9 +6424,11 @@ exports.deletetripcreatedMdl = function (reqdata, callback) {
         });
       });
     };
-    if (Number(trip.admin_status) !== 1 && !trip.voucher_number) return run();
+    var stage = Number(trip.admin_status) === 1 ? 'an approved' : Number(trip.admin_status) === 2 ? 'a rejected'
+      : Number(trip.status) === 1 || trip.voucher_number ? 'a filed' : Number(trip.authorized) > 0 ? 'an authorized' : '';
+    if (!stage) return run();
     require('../utils/approvedVouchers').isApprovedEditor(reqdata.auth_user_id, function (ok) {
-      if (!ok) return callback(null, { refused: 'Only Super Admin or DSP can delete an approved trip' });
+      if (!ok) return callback(null, { refused: 'Only a Super Admin can delete ' + stage + ' trip' });
       run();
     });
   });

@@ -16,7 +16,7 @@ import { accountingService } from '@/services/accounting.service'
 import { mastersService } from '@/services/masters.service'
 import { usePermissions } from '@/lib/usePermissions'
 import { useCanReviseApproved } from '@/lib/approvedEditors'
-import { awaitingAuthorizationBeforeExpense, awaitingApproval, needsAuthorization } from '@/lib/tripAuthorization'
+import { awaitingAuthorizationBeforeExpense, awaitingApproval, needsAuthorization, stageLockReason } from '@/lib/tripAuthorization'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 type LedgerObj = {
@@ -1712,12 +1712,16 @@ export default function TripExpensesPage() {
   const rowActionAllowed = (action: string, row: any) => {
     const filed = row.status === 1
     if (action === 'view') return filed
-    if (action === 'edit') return !filed ? canCreateExpense : canActOnExpense(row, canReviseApproved)
+    if (action === 'edit') return filed || canCreateExpense
     if (action === 'authorize') return filed && canAuthorizeTrips && needsAuthorization(row) && !authorizingTrip
     if (action === 'approve') return filed && canApproveTrips && awaitingApproval(row) && !settingStatus
-    if (action === 'delete') return filed && canActOnExpense(row, canReviseApproved)
+    if (action === 'delete') return filed
     return true
   }
+  // A decided trip's expense is greyed out, with the reason, for all but the approved editors.
+  const rowActionDisabled = (action: string, row: any) =>
+    (action !== 'edit' && action !== 'delete') || row.status !== 1 || canActOnExpense(row, canReviseApproved) ? undefined
+      : stageLockReason(Number(row.admin_status) === 0 ? { ...row, admin_status: 1 } : row)
 
   // ── Table columns ────────────────────────────────────────────────────────
   const [columnFilters, setColumnFilters] = useState<Record<string, string[]>>({})
@@ -1977,6 +1981,7 @@ export default function TripExpensesPage() {
         onAction={handleAction}
         actions={['view', 'edit', 'authorize', 'approve', 'delete']}
         rowActionAllowed={rowActionAllowed}
+        rowActionDisabled={rowActionDisabled}
         icon={<Receipt className="w-5 h-5 text-red-500" />}
         columnFilters={columnFilters}
         onColumnFilterChange={(k, v) => setColumnFilters((prev) => ({ ...prev, [k]: v }))}

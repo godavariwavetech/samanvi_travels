@@ -14,9 +14,10 @@ import { formatDate, todayISO, localDateTime } from '@/lib/utils'
 import ReferenceAuditModal from '@/components/shared/ReferenceAuditModal'
 import VoucherApprovalsPage from '@/pages/accounting/VoucherApprovalsPage'
 import TripCreationPage from './TripCreationPage'
-import { needsAuthorization, awaitingApproval } from '@/lib/tripAuthorization'
+import { needsAuthorization, awaitingApproval, tripStage } from '@/lib/tripAuthorization'
 
-const isAuthorized = (t: any) => Number(t.admin_status) === 0 && !!t.authorized_at
+// Authorized and waiting for its expense; once filed it is under Awaiting Approval only.
+const isAuthorized = (t: any) => tripStage(t) === 'authorized'
 const today = todayISO()
 const firstOfMonth = today.slice(0, 8) + '01'
 // Approved trips open on the last 10 days, so the long history is not loaded
@@ -287,7 +288,7 @@ export default function AdminApprovalsPage() {
 
   const leadingTabs = [
     ...(canAuthorize ? [{ key: 'To Authorize', label: 'To Authorize', desc: 'Needs authorization', count: authorizeCount, Icon: ShieldCheck, color: 'text-teal-700', activeBg: 'bg-teal-50', activeBorder: 'border-teal-300' }] : []),
-    ...(canAuthorize || authorizedCount > 0 ? [{ key: 'Authorized', label: 'Authorized', desc: 'Authorized, not yet approved', count: authorizedCount, Icon: CheckCircle, color: 'text-sky-700', activeBg: 'bg-sky-50', activeBorder: 'border-sky-300' }] : []),
+    ...(canAuthorize || authorizedCount > 0 ? [{ key: 'Authorized', label: 'Authorized', desc: 'Waiting for its expense', count: authorizedCount, Icon: CheckCircle, color: 'text-sky-700', activeBg: 'bg-sky-50', activeBorder: 'border-sky-300' }] : []),
   ]
   const tabCounts = { pending: pendingCount, approved: approvedCount, rejected: rejectedCount }
 
@@ -354,7 +355,7 @@ export default function AdminApprovalsPage() {
         <ReferenceAuditModal reference={String(viewTrip.c_number ?? '')} initialRecord={viewTrip} moduleLabel="Trip"
           onClose={() => setViewTrip(null)}
           footerActions={<>
-            {(canReviseApproved || (canEdit && !viewTrip.authorized_at && Number(viewTrip.admin_status) === 0)) && (
+            {(canReviseApproved || (canEdit && tripStage(viewTrip) === 'created')) && (
               <Button variant="outline" onClick={() => { const r = viewTrip; setViewTrip(null); setEditRef(String(r.c_number)) }}>
                 <Pencil className="w-4 h-4" /> Edit
               </Button>

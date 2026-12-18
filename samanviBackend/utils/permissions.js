@@ -118,6 +118,9 @@ const API_PERMISSIONS = {
   '/addexpensesdetails': [{ subs: [213] }, 'add'],
   '/updateexpensesdetails': [{ subs: [35] }, 'edit'],
   '/deleteexpense': [{ subs: [35] }, 'delete'],
+  // Generated salaries, changed from Salary Generation, Monthly Salaries and Salary Report.
+  '/updatesalarygenerated': [{ subs: [52] }, 'edit'],
+  '/deletesalarygenerated': [{ subs: [52] }, 'delete'],
   '/addrepairentry': [{ subs: [62] }, 'add'],
   '/editrepairentry': [{ subs: [62, 63] }, 'edit'],
   '/updatejobvoucher': [{ subs: [63] }, 'edit'],

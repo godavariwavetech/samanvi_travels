@@ -1,13 +1,15 @@
 import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { motion } from 'motion/react'
-import { AlertTriangle, Bell, CalendarDays, FileCheck2, RefreshCw, Save, Truck, Users, Wallet, X } from 'lucide-react'
+import { AlertTriangle, Bell, CalendarDays, FileCheck2, HardHat, RefreshCw, Truck, Users, Wallet, X } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { GlassCard, Button, Select, Label, Input, DataTable, Badge, PageHeader, FormModal, useEditReason, TopNavTabs } from '@/components/shared'
+import { GlassCard, Button, Select, Label, Input, DataTable, Badge, PageHeader, FormModal, TopNavTabs } from '@/components/shared'
 import type { Column } from '@/components/shared'
 import { payrollService } from '@/services/payroll.service'
 import { GeneratedSwitch, SalaryPostBar, canPost, voucherCell } from './SalaryPostBar'
+import { SalaryEditModal } from './SalaryEditModal'
+import { GroupBox } from './GroupBox'
 import { SalaryVouchers, useSalaryVouchers } from './SalaryVouchers'
 import { calendarMonth, recentMonths, salaryFromNote } from '@/lib/payPeriod'
 import { formatDate, formatDateTime } from '@/lib/utils'
@@ -90,8 +92,6 @@ export default function MonthlySalaryPage() {
   const [picked, setPicked] = useState<any[]>([])
   const [daysFor, setDaysFor] = useState<any | null>(null)
   const [editing, setEditing] = useState<any | null>(null)
-  const [editForm, setEditForm] = useState<Inputs>(blank)
-  const editReason = useEditReason(!!editing)
   const [sheetFilters, setSheetFilters] = useState<Record<string, string[]>>({})
   const [payFilters, setPayFilters] = useState<Record<string, string[]>>({})
 
@@ -116,11 +116,12 @@ export default function MonthlySalaryPage() {
     return out
   }, [generated, month])
 
-  const rows: any[] = (sheetRes?.data ?? []).filter(inGroup).map((r: any) => {
+  const allRows: any[] = (sheetRes?.data ?? []).map((r: any) => {
     const inp = inputs[personKey(r)] ?? blank
     const arrears = money(inp.arrears), advances = money(inp.advances)
     return { ...r, role_label: roleLabel(r), arrears, advances, final_amount: money(Number(r.amount) + arrears - advances) }
   })
+  const rows = allRows.filter(inGroup)
   const pendingTrips = sumOf(rows, 'pending_trips'), unmarkedTrips = sumOf(rows, 'unmarked_trips')
   const perDay = rows.find((r) => r.person_type === 'driver')?.trips_per_day ?? 4
   const daysInMonth = rows[0]?.days_in_month ?? 0
@@ -207,12 +208,6 @@ export default function MonthlySalaryPage() {
     },
     onError: () => toast.error('Server error'),
   })
-  const saveEdit = () => {
-    if (!editing || updating || !editReason.check()) return
-    if (money(editForm.arrears) < 0 || money(editForm.advances) < 0) { toast.error('Arrears and advances cannot be negative'); return }
-    updateSalary({ id: editing.id, arrears: money(editForm.arrears), advances: money(editForm.advances), remarks: editForm.remarks, reason: editReason.reason })
-  }
-
   const amountBox = (field: 'arrears' | 'advances') => (_v: unknown, r: any) => generatedRef[personKey(r)] ? dash : (
     <Input type="number" min={0} className="h-9 w-28 text-right" placeholder="0"
       value={inputs[personKey(r)]?.[field] ?? ''} onChange={(e) => setInput(personKey(r), field, e.target.value)} />
@@ -318,12 +313,13 @@ export default function MonthlySalaryPage() {
     { label: 'Generated', key: 'generated_by_name', filterable: true, render: (v, r: any) => <div className="text-xs"><div className="font-medium text-slate-700">{String(v ?? '—')}</div><div className="text-slate-400">{formatDateTime(r.generated_at)}</div></div> },
   ]
 
-  const cards = [
-    { label: 'Staff', value: rows.filter((r) => r.person_type === 'staff').length, icon: Users, color: 'from-blue-500 to-indigo-500' },
-    { label: 'Van Drivers / Helpers', value: `${rows.filter((r) => r.person_type === 'driver').length} / ${rows.filter((r) => r.person_type === 'helper').length}`, icon: Truck, color: 'from-teal-400 to-cyan-500' },
-    { label: 'Paid Days', value: Math.round(sumOf(rows, 'paid_days') * 100) / 100, icon: CalendarDays, color: 'from-amber-400 to-orange-500' },
-    { label: 'Final Amount', value: rupees(sumOf(rows, 'final_amount')), icon: Wallet, color: 'from-emerald-400 to-teal-500' },
-  ]
+  // One box per group with what it is paid this month; clicking one shows only that group.
+  const boxes = [
+    { key: 'staff', label: 'Staff', icon: Users, color: 'from-blue-500 to-indigo-500' },
+    { key: 'driver', label: 'VD (Van Drivers)', icon: Truck, color: 'from-teal-400 to-cyan-500' },
+    { key: 'helper', label: 'Helpers on attendance', icon: HardHat, color: 'from-violet-400 to-purple-500' },
+    { key: '', label: 'Everyone', icon: Wallet, color: 'from-emerald-400 to-teal-500' },
+  ].map((b) => { const list = allRows.filter((r) => !b.key || r.person_type === b.key); return { ...b, people: list.length, total: sumOf(list, 'final_amount') } })
   const changed = generated.filter((r) => r.needs_attention)
 
   return (
@@ -369,11 +365,9 @@ export default function MonthlySalaryPage() {
 
       {tab === SHEET && (<>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {cards.map((c) => (
-            <GlassCard key={c.label} className="p-4 flex items-center gap-3">
-              <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${c.color} flex items-center justify-center flex-shrink-0`}><c.icon className="w-5 h-5 text-white" /></div>
-              <div><div className="text-xl font-black text-slate-800">{c.value}</div><div className="text-xs text-slate-500 font-semibold">{c.label}</div></div>
-            </GlassCard>
+          {boxes.map((b) => (
+            <GroupBox key={b.label} label={b.label} total={rupees(b.total)} note={`${b.people} ${b.people === 1 ? 'person' : 'people'}`} Icon={b.icon} color={b.color}
+              active={group === b.key} onClick={() => { setGroup(b.key); setPicked([]) }} />
           ))}
         </div>
         {(pendingTrips > 0 || unmarkedTrips > 0) && (
@@ -408,9 +402,10 @@ export default function MonthlySalaryPage() {
           selectable={!showDone} rowKey={(r: any) => `${r.id}|${r.status}|${r.voucher_label}`} onSelectionChange={(sel) => setPostPicked(sel.filter(canPost))}
           title={`${showDone ? 'Generated Salaries' : 'Salaries to Generate'}: ${monthLabel(month)}`}
           columns={payColumns} data={paymentRows} loading={genLoading}
-          actions={['edit', 'approve', 'delete']} rowActionAllowed={(a, r: any) => r.status !== 'Paid' && (a !== 'approve' || !!r.c_number)}
+          actions={['edit', 'regenerate', 'approve', 'delete']} rowActionAllowed={(a, r: any) => r.status !== 'Paid' && (a !== 'approve' || !!r.c_number)}
           onAction={(action, row: any) => {
-            if (action === 'edit') { setEditing(row); setEditForm({ arrears: String(Number(row.arrears) || ''), advances: String(Number(row.advances) || ''), remarks: String(row.remarks ?? '') }) }
+            if (action === 'edit') setEditing(row)
+            else if (action === 'regenerate') { if (window.confirm(`Regenerate ${row.name}'s salary from the latest attendance and trips? Arrears, advances and remarks are kept.`)) updateSalary({ id: row.id, refresh: true }) }
             else if (action === 'approve') { if (window.confirm(`Mark ${row.name}'s salary (${row.c_number}, ${rupees(row.final_amount)}) as paid? A paid salary cannot be changed.`)) updateSalary({ id: row.id, action: 'pay' }) }
             else if (action === 'delete') deleteSalary(row)
           }}
@@ -425,35 +420,8 @@ export default function MonthlySalaryPage() {
       {daysFor && <DaysModal row={daysFor} month={month} onClose={() => setDaysFor(null)} />}
 
       {editing && (
-        <FormModal size="lg">
-          <GlassCard className="p-6">
-            <div className="flex justify-between items-center mb-4">
-              <h2 className="text-lg font-bold text-slate-800">Edit Salary <span className="font-mono text-blue-700">{editing.c_number}</span></h2>
-              <button onClick={() => setEditing(null)} className="text-slate-400 hover:text-red-500 p-1" title="Close"><X className="w-5 h-5" /></button>
-            </div>
-            <p className="mb-4 text-sm text-slate-600"><strong>{editing.name}</strong> · {editing.role_label} · {monthLabel(editing.period)} · Salary Earned <strong>{rupees(editing.duty_amount)}</strong></p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <Label>Arrears / Bonus (₹)</Label>
-                <Input type="number" min={0} value={editForm.arrears} onChange={(e) => setEditForm({ ...editForm, arrears: e.target.value })} placeholder="0" />
-              </div>
-              <div>
-                <Label>Advances / Deductions (₹)</Label>
-                <Input type="number" min={0} value={editForm.advances} onChange={(e) => setEditForm({ ...editForm, advances: e.target.value })} placeholder="0" />
-              </div>
-              <div className="md:col-span-2">
-                <Label>Remarks</Label>
-                <Input value={editForm.remarks} onChange={(e) => setEditForm({ ...editForm, remarks: e.target.value })} placeholder="Remarks" />
-              </div>
-            </div>
-            <div className="mt-4 text-right text-sm">Final Amount: <span className="text-lg font-extrabold text-emerald-600">{rupees(money(Number(editing.duty_amount) + money(editForm.arrears) - money(editForm.advances)))}</span></div>
-            <div className="mt-3">{editReason.field}</div>
-            <div className="flex justify-center gap-3 pt-4">
-              <Button variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
-              <Button onClick={saveEdit} disabled={updating || !editReason.ok} className="px-10"><Save className="w-4 h-4" /> {updating ? 'Saving…' : 'Save'}</Button>
-            </div>
-          </GlassCard>
-        </FormModal>
+        <SalaryEditModal key={editing.id} row={editing} saving={updating} onSave={updateSalary} onClose={() => setEditing(null)}
+          details={<><strong>{editing.name}</strong> · {editing.role_label} · {monthLabel(editing.period)} · Salary Earned <strong>{rupees(editing.duty_amount)}</strong></>} />
       )}
     </motion.div>
   )

@@ -2524,6 +2524,10 @@ exports.addexpensesdetails = function (req, res) {
   if (alreadyFiled) {
     return res.send({ status: 409, message: "The expense for trip " + filingKey + " is already filed. Use Edit to change it." });
   }
+  // Filing comes after authorization (Trip Approvals).
+  appmdl.tripAwaitingAuthorizationMdl(filingKey, function (waitErr, waiting) {
+  if (waitErr) { res.status(500).send("Server Error"); return; }
+  if (waiting) return res.send({ status: 409, message: "This trip has to be authorized in Trip Approvals before its expense can be filed" });
   appmdl.adddiagnoptntDtsmmdl(
     c_id,
     c_number,
@@ -2600,6 +2604,7 @@ exports.addexpensesdetails = function (req, res) {
       );
     }
   );
+  });
   });
   // });
 };
@@ -3486,7 +3491,7 @@ exports.tripcreated = function (req, res) {
   if (data.type == "edit") {
     return isApprovedEditor(req.auth && req.auth.usid, function (ok) {
       if (ok) return tripcreatedNow(req, res, data);
-      sqldb.query("SELECT t.admin_status, (SELECT COUNT(*) FROM trip_authorizations ta WHERE ta.c_number = t.c_number) AS authorized FROM trip_created t WHERE t.c_number = ? AND t.d_in = 0 ORDER BY t.id DESC LIMIT 1", [String(data.c_number || '')], function (lockErr, lockRows) {
+      sqldb.query("SELECT t.admin_status, t.status, (SELECT COUNT(*) FROM trip_authorizations ta WHERE ta.c_number = t.c_number) AS authorized FROM trip_created t WHERE t.c_number = ? AND t.d_in = 0 ORDER BY t.id DESC LIMIT 1", [String(data.c_number || '')], function (lockErr, lockRows) {
         // Trip Expenses saves the trip's details just before it files or
         // updates the expense (source 'expense'). Its trips are authorized by
         // definition - the expense step comes after authorization - so the
@@ -3495,16 +3500,20 @@ exports.tripcreated = function (req, res) {
         // locked here; Trip Expenses refuses those on its own.
         var fromExpense = data.source === 'expense';
         // trip_authorizations may not exist yet on an older database; fall back to the status alone.
-        if (lockErr) return sqldb.query("SELECT admin_status FROM trip_created WHERE c_number = ? AND d_in = 0 ORDER BY id DESC LIMIT 1", [String(data.c_number || '')], function (e2, r2) {
+        if (lockErr) return sqldb.query("SELECT admin_status, status FROM trip_created WHERE c_number = ? AND d_in = 0 ORDER BY id DESC LIMIT 1", [String(data.c_number || '')], function (e2, r2) {
           var fallbackRow = r2 && r2[0];
           if (!e2 && fallbackRow && fromExpense && Number(fallbackRow.admin_status) === 0) return tripcreatedNow(req, res, data);
-          if (!e2 && fallbackRow && (Number(fallbackRow.admin_status) === 1 || Number(fallbackRow.admin_status) === 2)) return res.send({ status: 403, msg: "This trip is authorized or approved and can only be changed by an authorised user" });
+          if (!e2 && fallbackRow && (Number(fallbackRow.status) === 1 || Number(fallbackRow.admin_status) === 1 || Number(fallbackRow.admin_status) === 2)) return res.send({ status: 403, msg: "This trip is authorized or approved and can only be changed by an authorised user" });
           tripcreatedNow(req, res, data);
         });
         var row = lockRows && lockRows[0];
         if (fromExpense && row && Number(row.admin_status) === 0) return tripcreatedNow(req, res, data);
         if (row && (Number(row.authorized) > 0 || Number(row.admin_status) === 1 || Number(row.admin_status) === 2)) {
           return res.send({ status: 403, msg: "This trip is authorized or approved and can only be changed by an authorised user" });
+        }
+        // Its expense is filed: the trip has moved on from creation.
+        if (row && Number(row.status) === 1) {
+          return res.send({ status: 403, msg: "This trip's expense is already filed, so the trip can only be changed by a Super Admin" });
         }
         tripcreatedNow(req, res, data);
       });
@@ -4028,6 +4037,13 @@ exports.getReferenceAuditCtrl = function (req, res) {
 exports.updatetripadminstatusCtrl = function (req, res) {
   require('../utils/tripActionActor').tripActionData(require('../config/dbconnect'), req.auth, req.body, function (actorError, data) {
     if (actorError) return res.status(500).send({ status: 500, message: 'Could not record action details' });
+  // An approved trip is in the books: only a Super Admin (or DSP) takes it back.
+  var tripNo = String(data.voucherdata && data.voucherdata.c_number || '');
+  sqldb.query("SELECT admin_status FROM trip_created WHERE c_number = ? AND d_in = 0 ORDER BY id DESC LIMIT 1", [tripNo], function (sErr, sRows) {
+  if (sErr) return res.send({ status: 500, data: null });
+  var leavesApproved = sRows && sRows[0] && Number(sRows[0].admin_status) === 1 && Number(data.vouchervalue) !== 1;
+  (leavesApproved ? isApprovedEditor.bind(null, req.auth && req.auth.usid) : function (cb) { cb(true); })(function (allowed) {
+  if (!allowed) return res.send({ status: 403, message: 'This trip is approved. Only a Super Admin can reopen it' });
   appmdl.updatetripadminstatusMdl(data, function (err, results) {
     if (results === 'NOT_AUTHORIZED') {
       res.send({ status: 409, data: 'This trip has not been authorized yet' });
@@ -4038,6 +4054,8 @@ exports.updatetripadminstatusCtrl = function (req, res) {
       return;
     }
     res.send({ status: 200, data: results });
+  });
+  });
   });
   });
 };

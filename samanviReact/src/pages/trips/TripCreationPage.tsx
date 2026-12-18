@@ -7,6 +7,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { DualScrollTable, GlassCard, Button, Input, Label, Select, DataTable, Badge, PageHeader, TopNavTabs, MasterListPicker, DateRangePicker, SearchableSelect, LedgerNameWithGroup, useEditReason } from '@/components/shared'
 import type { Column } from '@/components/shared'
+import { stageLockReason } from '@/lib/tripAuthorization'
 import { tripsService } from '@/services/trips.service'
 import { isVanVehicleType, formatDate, isValidMobile, todayISO, localDateTime } from '@/lib/utils'
 import { mastersService } from '@/services/masters.service'
@@ -245,11 +246,12 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
   // widen it to a range or clear it.
   const [recordsDateRange, setRecordsDateRange] = useState({ from: today, to: today })
   const canReviseApproved = useCanReviseApproved()
-  // An authorized or decided trip is locked: only the approved editors (Super
-  // Admin and the designated numbers) may change it.
-  const tripLocked = (t: any) => !canReviseApproved && (!!t?.authorized_at || Number(t?.admin_status) === 1 || Number(t?.admin_status) === 2)
-  // Delete follows Edit: an authorized, approved or rejected trip only for the
-  // approved editors (the server also takes an approved trip out of the books).
+  // Edit and Delete belong to the created stage: once the trip is authorized,
+  // filed or decided, only the approved editors (Super Admin and the designated
+  // numbers) may use them; for the rest the buttons are greyed out with the
+  // reason. The server also takes an approved trip out of the books.
+  const lockReason = (t: any) => canReviseApproved ? '' : stageLockReason(t ?? {})
+  const tripLocked = (t: any) => !!lockReason(t)
   const tripDeletable = (t: any) => !tripLocked(t)
   const { mutate: deleteTrip } = useMutation({
     mutationFn: (row: any) => tripsService.deleteTrip({ id: row.id, c_number: row.c_number }),
@@ -1065,14 +1067,15 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                                 </td>
                                 <td className="py-2 px-3 text-slate-500 text-xs truncate max-w-[9rem]">{existing.remarks || '—'}</td>
                                 <td className="py-2 px-3">
-                                  {!tripLocked(existing) && <button
+                                  <button
                                     type="button"
                                     onClick={() => openEdit(existing, { id: String(r.id), name: String(r.serviceNo ?? '') })}
-                                    title="Edit this trip"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-600 bg-blue-50 border border-blue-100 hover:bg-blue-100 transition-colors"
+                                    disabled={tripLocked(existing)}
+                                    title={lockReason(existing) || 'Edit this trip'}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${tripLocked(existing) ? 'text-slate-300 bg-slate-50 border-slate-200 cursor-not-allowed' : 'text-blue-600 bg-blue-50 border-blue-100 hover:bg-blue-100'}`}
                                   >
                                     <Pencil className="w-3.5 h-3.5" /> Edit
-                                  </button>}
+                                  </button>
                                 </td>
                               </tr>
                             )
@@ -1238,14 +1241,15 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
                               <td className="py-2 px-3 text-slate-600 text-xs">{existing.paid_to_name || '—'}</td>
                               <td className="py-2 px-3 text-slate-500 text-xs truncate max-w-[9rem]">{existing.remarks || '—'}</td>
                               <td className="py-2 px-3">
-                                {!tripLocked(existing) && <button
+                                <button
                                   type="button"
                                   onClick={() => openEdit(existing)}
-                                  title="Edit this trip"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-600 bg-blue-50 border border-blue-100 hover:bg-blue-100 transition-colors"
+                                  disabled={tripLocked(existing)}
+                                  title={lockReason(existing) || 'Edit this trip'}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${tripLocked(existing) ? 'text-slate-300 bg-slate-50 border-slate-200 cursor-not-allowed' : 'text-blue-600 bg-blue-50 border-blue-100 hover:bg-blue-100'}`}
                                 >
                                   <Pencil className="w-3.5 h-3.5" /> Edit
-                                </button>}
+                                </button>
                               </td>
                             </tr>
                           )
@@ -1394,7 +1398,7 @@ export default function TripCreationPage({ editRef, onEditClose }: { editRef?: s
           if (action === 'delete' && tripDeletable(row)) deleteTrip(row)
         }}
         actions={['edit', 'delete']}
-        rowActionAllowed={(action, row) => action === 'delete' ? tripDeletable(row) : !tripLocked(row)}
+        rowActionDisabled={(_action, row) => lockReason(row)}
         icon={<Map className="w-5 h-5 text-blue-500" />}
         columnFilters={columnFilters}
         onColumnFilterChange={(k, v) => setColumnFilters((prev) => ({ ...prev, [k]: v }))}

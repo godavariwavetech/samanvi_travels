@@ -37,7 +37,7 @@ export interface Column<T = Record<string, unknown>> {
 const alignText: Record<'left' | 'center' | 'right', string> = { left: 'text-left', center: 'text-center', right: 'text-right' }
 const alignJustify: Record<'left' | 'center' | 'right', string> = { left: 'justify-start', center: 'justify-center', right: 'justify-end' }
 
-type ActionType = 'view' | 'edit' | 'authorize' | 'approve' | 'pdf' | 'print' | 'delete' | 'history'
+type ActionType = 'view' | 'edit' | 'authorize' | 'approve' | 'pdf' | 'print' | 'delete' | 'history' | 'regenerate'
 
 interface DataTableProps<T extends Record<string, unknown>> {
   title?: string
@@ -49,6 +49,8 @@ interface DataTableProps<T extends Record<string, unknown>> {
   actions?: ActionType[]
   /** Hides an action's button on rows where it is not allowed (a locked record). */
   rowActionAllowed?: (action: ActionType, row: T) => boolean
+  /** Greys an action's button out on a row: the returned text says why (its tooltip). */
+  rowActionDisabled?: (action: ActionType, row: T) => string | undefined
   icon?: ReactNode
   selectable?: boolean
   sumKey?: string
@@ -168,6 +170,7 @@ export function DataTable<T extends Record<string, unknown>>({
   loading = false,
   actions: requestedActions = ['view', 'edit', 'delete'],
   rowActionAllowed,
+  rowActionDisabled,
   icon,
   selectable = false,
   sumKey,
@@ -204,7 +207,7 @@ export function DataTable<T extends Record<string, unknown>>({
   const permissions = usePermissions()
   // Authorize / Approve rights live on other screens (Trip Approvals), so the
   // page decides those per row through rowActionAllowed.
-  const actions = requestedActions.filter(action => action === 'edit' ? permissions.canEdit
+  const actions = requestedActions.filter(action => action === 'edit' || action === 'regenerate' ? permissions.canEdit
     : action === 'delete' ? permissions.canDelete
     : action === 'approve' || action === 'authorize' ? true : permissions.canView)
   const [search, setSearch] = useState('')
@@ -395,6 +398,7 @@ export function DataTable<T extends Record<string, unknown>>({
   const actionButtons = [
     { type: 'view' as const, icon: Eye, cls: 'text-blue-600 bg-blue-50 hover:bg-blue-100 border-blue-100' },
     { type: 'edit' as const, icon: Edit2, cls: 'text-amber-600 bg-amber-50 hover:bg-amber-100 border-amber-100' },
+    { type: 'regenerate' as const, icon: RefreshCw, cls: 'text-blue-600 bg-blue-50 hover:bg-blue-100 border-blue-100' },
     { type: 'authorize' as const, icon: ShieldCheck, cls: 'text-teal-600 bg-teal-50 hover:bg-teal-100 border-teal-100' },
     { type: 'approve' as const, icon: CheckCircle, cls: 'text-emerald-600 bg-emerald-50 hover:bg-emerald-100 border-emerald-100' },
     { type: 'delete' as const, icon: Trash2, cls: 'text-red-600 bg-red-50 hover:bg-red-100 border-red-100' },
@@ -607,16 +611,18 @@ export function DataTable<T extends Record<string, unknown>>({
                   {actionButtons.length > 0 && (
                     <td className="p-4 align-middle text-right pr-6">
                       <div className="flex items-center justify-end gap-1.5">
-                        {actionButtons.filter(({ type }) => !rowActionAllowed || rowActionAllowed(type, row)).map(({ type, icon: Icon, cls }) => (
-                          <button
+                        {actionButtons.filter(({ type }) => !rowActionAllowed || rowActionAllowed(type, row)).map(({ type, icon: Icon, cls }) => {
+                          const why = rowActionDisabled?.(type, row)
+                          return <button
                             key={type}
+                            disabled={!!why}
                             onClick={() => handleAction(type, row)}
-                            className={`p-1.5 border rounded-lg transition-colors ${cls}`}
-                            title={type.charAt(0).toUpperCase() + type.slice(1)}
+                            className={`p-1.5 border rounded-lg transition-colors ${why ? 'text-slate-300 bg-slate-50 border-slate-200 cursor-not-allowed' : cls}`}
+                            title={why || type.charAt(0).toUpperCase() + type.slice(1)}
                           >
                             <Icon className="w-4 h-4" />
                           </button>
-                        ))}
+                        })}
                       </div>
                     </td>
                   )}
