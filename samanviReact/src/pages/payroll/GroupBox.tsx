@@ -49,7 +49,7 @@ export function SalaryBox({ label, note, top, lines, bottom, foot, Icon, color, 
 }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={active}
-      className={cn('text-left rounded-2xl border bg-white/80 p-4 transition-all hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400',
+      className={cn('min-w-0 text-left rounded-2xl border bg-white/80 p-4 transition-all hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400',
         active ? 'border-blue-500 ring-2 ring-blue-500/30 shadow-md' : 'border-slate-200')}>
       <div className="flex items-center gap-3">
         <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${color} flex items-center justify-center flex-shrink-0`}><Icon className="w-5 h-5 text-white" /></div>
@@ -58,19 +58,19 @@ export function SalaryBox({ label, note, top, lines, bottom, foot, Icon, color, 
           <div className="text-xs text-slate-500 font-semibold">{note}</div>
         </div>
       </div>
-      <div className="mt-3 flex items-baseline justify-between gap-2">
-        <span className="text-xs font-semibold text-slate-500">{top.label}</span>
-        <span className="text-lg font-black text-slate-800">{top.value}</span>
+      <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-2">
+        <span className="text-xs font-semibold text-slate-500 whitespace-nowrap">{top.label}</span>
+        <span className="ml-auto text-base font-black text-slate-800 whitespace-nowrap">{top.value}</span>
       </div>
       {lines?.map((d) => (
-        <div key={d.label} className="flex items-baseline justify-between gap-2 text-xs text-slate-500">
-          <span>{d.label}</span><span className={cn('font-bold', d.className)}>{d.value}</span>
+        <div key={d.label} className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs text-slate-500">
+          <span className="whitespace-nowrap">{d.label}</span><span className={cn('ml-auto font-bold whitespace-nowrap', d.className)}>{d.value}</span>
         </div>
       ))}
       {bottom && (
-        <div className="mt-2 pt-2 border-t border-slate-200 flex items-baseline justify-between gap-2">
-          <span className="text-xs font-bold text-slate-600">{bottom.label}</span>
-          <span className={cn('text-lg font-black', bottom.className ?? 'text-emerald-700')}>{bottom.value}</span>
+        <div className="mt-2 pt-2 border-t border-slate-200 flex flex-wrap items-baseline justify-between gap-x-2">
+          <span className="text-xs font-bold text-slate-600 whitespace-nowrap">{bottom.label}</span>
+          <span className={cn('ml-auto text-base font-black whitespace-nowrap', bottom.className ?? 'text-emerald-700')}>{bottom.value}</span>
         </div>
       )}
       {foot && <div className="text-[11px] text-slate-400 mt-1">{foot}</div>}

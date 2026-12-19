@@ -32,6 +32,8 @@ export default function SalaryPayablesPage() {
   const [picked, setPicked] = useState<any[]>([])
   // What is typed in Pay Now, by salary id; empty pays the whole balance.
   const [pay, setPay] = useState<Record<string, string>>({})
+  // The remark typed for each person's payment, by salary id.
+  const [notes, setNotes] = useState<Record<string, string>>({})
 
   const { data, isLoading } = useQuery({
     queryKey: ['salary-generated', 'payables'],
@@ -91,7 +93,7 @@ export default function SalaryPayablesPage() {
     { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
     groupColumn,
     { label: 'Employee', key: 'name', filterable: true, render: (v, r: any) => <div><div className="font-bold text-slate-800">{String(v ?? '—')}</div><div className="text-[11px] text-slate-400">{r.id_number || ''}{r.designation ? ` · ${r.designation}` : ''}</div></div> },
-    { label: 'Type', key: '_kind', filterable: true, render: (v) => kindBadge(String(v)) },
+    { label: 'Type', key: '_kind', filterable: true, render: (v) => <span className="whitespace-nowrap">{kindBadge(String(v))}</span> },
     { label: 'Pay Period', key: '_period', filterable: true, render: periodCell },
     { label: 'Final Amount (₹)', key: 'final_amount', align: 'right', render: (v) => <span className="font-extrabold text-emerald-600">{rupees(v)}</span> },
     paidColumns[0], paidColumns[1],
@@ -112,7 +114,15 @@ export default function SalaryPayablesPage() {
       },
     } as Column] : []),
     paidColumns[2], paidColumns[3],
-    { label: 'Remarks', key: 'remarks', render: (v) => v ? <span className="text-xs text-slate-600">{String(v)}</span> : <span className="text-slate-300">—</span> },
+    {
+      label: view === 'todo' ? 'Remarks (this payment)' : 'Remarks', key: 'remarks',
+      render: (v, r: any) => view !== 'todo' ? (v ? <span className="text-xs text-slate-600">{String(v)}</span> : <span className="text-slate-300">—</span>) : (
+        <div>
+          <Input data-row-remarks maxLength={500} className="h-9 w-52" placeholder="Remarks for this person" value={notes[r.id] ?? ''} onChange={(e) => setNotes((prev) => ({ ...prev, [r.id]: e.target.value }))} />
+          {v ? <div className="text-[10px] text-slate-400 mt-0.5 max-w-[13rem] truncate" title={String(v)}>Salary note: {String(v)}</div> : null}
+        </div>
+      ),
+    },
   ]
 
   const boxes = [
@@ -168,7 +178,7 @@ export default function SalaryPayablesPage() {
         key={`${view}|${kind}`}
         title={`${view === 'todo' ? 'Salaries To Pay' : 'Completed Salaries'}${kind ? `: ${boxes.find((b) => b.kind === kind)?.label}` : ''}`}
         columns={columns} data={rows} loading={isLoading} actions={[]}
-        tableTop={view === 'todo' ? <SalaryPostBar picked={postRows} payOf={payOf} onDone={() => { setPicked([]); setPay({}) }} /> : undefined}
+        tableTop={view === 'todo' ? <SalaryPostBar picked={postRows} payOf={payOf} remarkOf={(r) => notes[r.id] ?? ''} onDone={() => { setPicked([]); setPay({}); setNotes({}) }} /> : undefined}
         selectable={view === 'todo'} rowKey={(r: any) => `${r.id}|${r.balance}`} onSelectionChange={setPicked}
         filterBar={showBar}
         columnFilters={filters} onColumnFilterChange={(k, v) => setFilters((prev) => ({ ...prev, [k]: v }))}

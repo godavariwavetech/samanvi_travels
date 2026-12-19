@@ -138,6 +138,7 @@ export function SalaryVouchers({ vouchers, loading }: {
               <DetailField label="Amount" value={`₹${formatAmount(view.amount)}`} strong />
               <DetailField label="Status" value={<Badge variant={STATUS[approvalTabOf(view.status)][1]}>{STATUS[approvalTabOf(view.status)][0]}</Badge>} />
             </DetailGrid>
+            {view.remarks && <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm"><span className="text-[11px] font-bold uppercase text-slate-400 mr-2">Remarks</span>{view.remarks}</div>}
             <RejectionReasonNote reason={view.rejection_reason} />
             <LedgerSideLists rows={view.lines} />
             <div data-export-table>
@@ -145,7 +146,7 @@ export function SalaryVouchers({ vouchers, loading }: {
             <div className="rounded-xl border border-slate-200 overflow-auto max-h-80">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-slate-100 text-left text-[11px] font-bold uppercase text-slate-500">
-                  <tr><th className="px-4 py-2">Sl No</th><th className="px-4 py-2">Group ID</th><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Role</th><th className="px-4 py-2">Pay Period</th><th className="px-4 py-2 text-right">Final Amount</th><th className="px-4 py-2 text-right">Paid In This Voucher</th><th className="px-4 py-2 text-right">Paid In All</th><th className="px-4 py-2 text-right">Balance</th><th className="px-4 py-2">Payment</th></tr>
+                  <tr><th className="px-4 py-2">Sl No</th><th className="px-4 py-2">Group ID</th><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Role</th><th className="px-4 py-2">Pay Period</th><th className="px-4 py-2 text-right">Final Amount</th><th className="px-4 py-2 text-right">Paid In This Voucher</th><th className="px-4 py-2 text-right">Paid In All</th><th className="px-4 py-2 text-right">Balance</th><th className="px-4 py-2">Payment</th><th className="px-4 py-2">Remarks</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {view.salaries.map((s: any, i: number) => (
@@ -154,7 +155,7 @@ export function SalaryVouchers({ vouchers, loading }: {
                       <td className="px-4 py-2">{salaryKind(s)}</td><td className="px-4 py-2 whitespace-nowrap">{salaryPeriodLabel(s)}</td>
                       <td className="px-4 py-2 text-right">₹{formatAmount(s.final_amount)}</td><td className="px-4 py-2 text-right font-bold text-emerald-700">₹{formatAmount(s.pay_amount)}</td>
                       <td className="px-4 py-2 text-right">₹{formatAmount(s.paid_amount)}</td><td className="px-4 py-2 text-right font-bold text-red-600">{Number(s.balance) ? `₹${formatAmount(s.balance)}` : <span className="font-normal text-slate-300">—</span>}</td>
-                      <td className="px-4 py-2 whitespace-nowrap">{payStatusBadge(s)}</td>
+                      <td className="px-4 py-2 whitespace-nowrap">{payStatusBadge(s)}</td><td className="px-4 py-2 text-xs text-slate-600">{s.pay_remarks || '—'}</td>
                     </tr>
                   ))}
                 </tbody>

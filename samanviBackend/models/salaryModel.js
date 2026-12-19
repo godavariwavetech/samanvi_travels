@@ -151,6 +151,14 @@ sqldb.query(`CREATE TABLE IF NOT EXISTS salary_payments (
   KEY idx_sp_cnumber (c_number)
 )`, function (err) {
   if (err) return console.log('[DB] salary_payments migration:', err.message);
+  // Remarks typed on Salary Payables: one for the person's payment, one for the whole voucher.
+  ['remarks VARCHAR(500) DEFAULT NULL', 'voucher_remarks VARCHAR(500) DEFAULT NULL'].forEach(function (ddl) {
+    var col = ddl.split(' ')[0];
+    sqldb.query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'salary_payments' AND COLUMN_NAME = ?", [col], function (cErr, rows) {
+      if (cErr || (rows && rows.length)) return;
+      sqldb.query('ALTER TABLE salary_payments ADD COLUMN ' + ddl, function (aErr) { if (aErr && !/Duplicate column/i.test(aErr.message)) console.log('[DB] salary_payments.' + col + ':', aErr.message); });
+    });
+  });
   // Vouchers made before part payments existed paid the whole salary.
   sqldb.query(`INSERT INTO salary_payments (salary_id, c_number, amount, payment_date, created_by_name)
     SELECT sg.id, sg.c_number, sg.final_amount, sg.payment_date, sg.posted_by_name FROM salary_generated sg
@@ -168,7 +176,7 @@ function loadPaid(conn, ids, cb) {
   var out = {};
   ids.forEach(function (id) { out[id] = { paid: 0, payments: [] }; });
   if (!ids.length) return cb(null, out);
-  conn.query('SELECT salary_id, c_number, amount, payment_date FROM salary_payments WHERE d_in = 0 AND salary_id IN (?) ORDER BY id', [ids], function (err, pays) {
+  conn.query('SELECT * FROM salary_payments WHERE d_in = 0 AND salary_id IN (?) ORDER BY id', [ids], function (err, pays) {
     if (err) return cb(err);
     var nos = Array.from(new Set(pays.map(function (p) { return p.c_number; })));
     if (!nos.length) return cb(null, out);
@@ -180,7 +188,7 @@ function loadPaid(conn, ids, cb) {
         var o = out[p.salary_id];
         if (!o || status[p.c_number] === undefined) return;
         o.paid += paise(p.amount);
-        o.payments.push({ c_number: p.c_number, amount: money(p.amount), payment_date: p.payment_date, voucher_status: status[p.c_number] });
+        o.payments.push({ c_number: p.c_number, amount: money(p.amount), payment_date: p.payment_date, voucher_status: status[p.c_number], remarks: p.remarks || '' });
       });
       cb(null, out);
     });
@@ -423,9 +431,11 @@ function restate(conn, ids, cb) {
 var posting = false;
 exports.postMdl = function (auth, data, callback) {
   var refuse = function (message, status) { var e = new Error(message); e.refuse = status || 400; return e; };
-  var want = {};
+  var want = {}, notes = {};
+  var text = function (v) { return String(v == null ? '' : v).trim().slice(0, 500); };
+  var overall = text(data.remarks);
   var idOf = function (v) { var n = Number(v); return Number.isSafeInteger(n) && n > 0 ? n : 0; };
-  (Array.isArray(data.payments) ? data.payments : []).forEach(function (p) { var id = idOf(p && p.id); if (id) want[id] = paise(p.amount); });
+  (Array.isArray(data.payments) ? data.payments : []).forEach(function (p) { var id = idOf(p && p.id); if (id) { want[id] = paise(p.amount); notes[id] = text(p.remarks); } });
   (Array.isArray(data.ids) ? data.ids : []).forEach(function (v) { var id = idOf(v); if (id && want[id] === undefined) want[id] = null; });
   var ids = Object.keys(want).map(Number);
   var debits = ledgerLines(data.debit), credits = ledgerLines(data.credit), both = debits.concat(credits);
@@ -470,7 +480,7 @@ exports.postMdl = function (auth, data, callback) {
             if (mErr) return done(mErr);
             number = Number(a.slice(1)) > Number(b.slice(1)) ? a : b; count = rows.length; total = due;
             var iTs = nowIST();
-            var head = { description: voucherText(rows), name: rows.length === 1 ? rows[0].name || '' : '', valueDate: '', vehicleNo: '', creditanddebitamount: String(due / 100),
+            var head = { description: voucherText(rows) + (overall ? ' | Remarks: ' + overall : ''), name: rows.length === 1 ? rows[0].name || '' : '', valueDate: '', vehicleNo: '', creditanddebitamount: String(due / 100),
               i_ts: iTs, vouchertype: 'Payment', voucher_type_id: typeId, voucherdate: date, status: 0, d_in: 0, c_id: 0, c_number: number, entry_by: user.name, user_id: user.id };
             conn.query('INSERT INTO mainvoucher_t SET ?', Object.assign({}, head, { source_type: 'salary' }), function (hErr, h) {
               if (hErr) return done(hErr);
@@ -482,9 +492,9 @@ exports.postMdl = function (auth, data, callback) {
                   mandal_name: l.mandal_name, mandal_id: l.mandal_id, subchildtwo: l.subchildtwo, subchildtwo_id: l.subchildtwo_id, village_id: l.village_id, parent_grp_level: l.parent_grp_level });
               };
               // prev_c_number first: MySQL assigns left to right.
-              conn.query(both.map(function () { return 'INSERT INTO mainvoucher_subt SET ?; '; }).join('') + "INSERT INTO salary_payments (salary_id, c_number, amount, payment_date, created_by_name) VALUES ?; UPDATE salary_generated SET prev_c_number = COALESCE(NULLIF(c_number, ''), prev_c_number), c_number = ?, status = 'Generated', debit_ledger_id = ?, debit_ledger_name = ?, credit_ledger_id = ?, credit_ledger_name = ?, payment_date = ?, posted_by_name = ?, posted_at = NOW() WHERE id IN (?); INSERT INTO mainvoucher_audit (c_number, action, action_by_id, action_by_name, action_at, changes_note) VALUES (?, 'created', ?, ?, ?, 'Paid from Salary Payables')",
+              conn.query(both.map(function () { return 'INSERT INTO mainvoucher_subt SET ?; '; }).join('') + "INSERT INTO salary_payments (salary_id, c_number, amount, payment_date, created_by_name, remarks, voucher_remarks) VALUES ?; UPDATE salary_generated SET prev_c_number = COALESCE(NULLIF(c_number, ''), prev_c_number), c_number = ?, status = 'Generated', debit_ledger_id = ?, debit_ledger_name = ?, credit_ledger_id = ?, credit_ledger_name = ?, payment_date = ?, posted_by_name = ?, posted_at = NOW() WHERE id IN (?); INSERT INTO mainvoucher_audit (c_number, action, action_by_id, action_by_name, action_at, changes_note) VALUES (?, 'created', ?, ?, ?, 'Paid from Salary Payables')",
                 debits.map(function (x) { return line(x, 'Debit Account'); }).concat(credits.map(function (x) { return line(x, 'Credit Account'); }),
-                  [rows.map(function (r) { return [r.id, number, r.pay / 100, date, user.name]; }), number, debits[0].ledger.id, names(debits), credits[0].ledger.id, names(credits), date, user.name, ids, number, String(user.id), user.name, iTs]), done);
+                  [rows.map(function (r) { return [r.id, number, r.pay / 100, date, user.name, notes[r.id] || null, overall || null]; }), number, debits[0].ledger.id, names(debits), credits[0].ledger.id, names(credits), date, user.name, ids, number, String(user.id), user.name, iTs]), done);
             });
            });
           });
@@ -507,7 +517,7 @@ exports.vouchersMdl = function (data, callback) {
     if (err) return callback(err);
     var nos = vouchers.map(function (v) { return v.c_number; });
     if (!nos.length) return callback(null, []);
-    sqldb.query('SELECT c_number, account_type, amount, ledger_id, expensives FROM mainvoucher_subt WHERE d_in = 0 AND c_number IN (?) ORDER BY id; SELECT salary_id, c_number, amount FROM salary_payments WHERE d_in = 0 AND c_number IN (?) ORDER BY id', [nos, nos], function (vErr, res) {
+    sqldb.query('SELECT c_number, account_type, amount, ledger_id, expensives FROM mainvoucher_subt WHERE d_in = 0 AND c_number IN (?) ORDER BY id; SELECT * FROM salary_payments WHERE d_in = 0 AND c_number IN (?) ORDER BY id', [nos, nos], function (vErr, res) {
       if (vErr) return callback(vErr);
       var ids = Array.from(new Set(res[1].map(function (p) { return Number(p.salary_id); })));
       if (!ids.length) return callback(null, []);
@@ -521,9 +531,10 @@ exports.vouchersMdl = function (data, callback) {
             var pays = res[1].filter(mine);
             var list = salaries.filter(function (s) { return pays.some(function (p) { return Number(p.salary_id) === s.id; }); }).map(function (s) {
               var amount = pays.filter(function (p) { return Number(p.salary_id) === s.id; }).reduce(function (t, p) { return t + paise(p.amount); }, 0) / 100;
-              return Object.assign({}, s, { payments: undefined, c_number: v.c_number, pay_amount: amount });
+              var note = pays.filter(function (p) { return Number(p.salary_id) === s.id && p.remarks; }).map(function (p) { return p.remarks; }).join('; ');
+              return Object.assign({}, s, { payments: undefined, c_number: v.c_number, pay_amount: amount, pay_remarks: note });
             });
-            return Object.assign({}, v, { lines: res[0].filter(mine), salaries: list });
+            return Object.assign({}, v, { lines: res[0].filter(mine), salaries: list, remarks: (pays.filter(function (p) { return p.voucher_remarks; })[0] || {}).voucher_remarks || '' });
           }).filter(function (v) { return v.salaries.length && (!payType || v.salaries.some(function (s) { return s.pay_type === payType; })); }));
         });
       });

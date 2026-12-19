@@ -3,7 +3,7 @@ import { amountInWords } from '@/lib/amountWords'
 import { FileCheck2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Badge, Button, Label, DateRangePicker, LedgerLines, emptyLedgerLine, filledLedgerLines, halfFilledLedgerLine, ledgerLinesTotal, syncAutoLedgerLines } from '@/components/shared'
+import { Badge, Button, Input, Label, DateRangePicker, LedgerLines, emptyLedgerLine, filledLedgerLines, halfFilledLedgerLine, ledgerLinesTotal, syncAutoLedgerLines } from '@/components/shared'
 import type { Column, LedgerLine } from '@/components/shared'
 import { accountingService } from '@/services/accounting.service'
 import { payrollService } from '@/services/payroll.service'
@@ -23,16 +23,21 @@ const dash = <span className="text-slate-300">—</span>
 const VOUCHER_STATE = ['Pending approval', 'Approved', 'Rejected']
 
 /** Not paid / Part paid / Paid. */
-export const payStatusBadge = (r: any) => r.status === 'Paid' ? <Badge variant="success">Paid</Badge>
-  : r.status === 'Part Paid' ? <Badge variant="info">Part paid</Badge>
-  : Number(r.final_amount) > 0 ? <Badge variant="warning">Not paid</Badge> : <Badge variant="default">Nothing to pay</Badge>
+export const payStatusBadge = (r: any) => (
+  <span className="inline-block whitespace-nowrap">
+    {r.status === 'Paid' ? <Badge variant="success">Paid</Badge>
+      : r.status === 'Part Paid' ? <Badge variant="info">Part paid</Badge>
+      : Number(r.final_amount) > 0 ? <Badge variant="warning">Not paid</Badge> : <Badge variant="default">Nothing to pay</Badge>}
+    {r.status === 'Part Paid' && <span className="block text-[10px] font-semibold text-slate-500 mt-0.5">₹{formatAmount(r.paid_amount)} of ₹{formatAmount(r.final_amount)}</span>}
+  </span>
+)
 
 /** What a salary row shows about its payments; goes into each row. */
 export const payFlags = (r: any) => ({
   paid_amount: Number(r.paid_amount) || 0,
   balance: Number(r.balance) || 0,
   _pay_status: r.status === 'Paid' ? 'Paid' : r.status === 'Part Paid' ? 'Part paid' : Number(r.final_amount) > 0 ? 'Not paid' : 'Nothing to pay',
-  _vouchers: ((r.payments ?? []) as any[]).map((p) => `${p.c_number} ₹${formatAmount(p.amount)} ${formatDate(String(p.payment_date ?? ''))} ${VOUCHER_STATE[Number(p.voucher_status)] ?? ''}`).join('; '),
+  _vouchers: ((r.payments ?? []) as any[]).map((p) => `${p.c_number} ₹${formatAmount(p.amount)} ${formatDate(String(p.payment_date ?? ''))} ${VOUCHER_STATE[Number(p.voucher_status)] ?? ''}${p.remarks ? ` (${p.remarks})` : ''}`).join('; '),
 })
 
 /** Paid, Balance, the vouchers that paid it, and the status: for every table of moved salaries. */
@@ -44,11 +49,14 @@ export const paidColumns: Column[] = [
     render: (_v, r: any) => !(r.payments ?? []).length ? dash : (
       <div className="space-y-1">
         {(r.payments as any[]).map((p, i) => (
-          <div key={i} className="flex items-center gap-2 whitespace-nowrap text-xs">
+          <div key={i}>
+          <div className="flex items-center gap-2 whitespace-nowrap text-xs">
             <span className="font-mono font-bold text-blue-700">{p.c_number}</span>
             <span className="font-semibold text-slate-700">₹{formatAmount(p.amount)}</span>
             <span className="text-slate-400">{formatDate(String(p.payment_date ?? ''))}</span>
             <Badge variant={Number(p.voucher_status) === 1 ? 'success' : Number(p.voucher_status) === 2 ? 'danger' : 'warning'}>{VOUCHER_STATE[Number(p.voucher_status)] ?? ''}</Badge>
+          </div>
+          {p.remarks && <div className="text-[11px] text-slate-500 max-w-[18rem] whitespace-normal">{p.remarks}</div>}
           </div>
         ))}
       </div>
@@ -57,7 +65,9 @@ export const paidColumns: Column[] = [
   { label: 'Payment', key: '_pay_status', filterable: true, render: (_v, r: any) => payStatusBadge(r) },
 ]
 
-export function SalaryPostBar({ picked, payOf, onDone }: { picked: any[]; payOf: (r: any) => number; onDone: () => void }) {
+export function SalaryPostBar({ picked, payOf, remarkOf, onDone }: { picked: any[]; payOf: (r: any) => number; remarkOf?: (r: any) => string; onDone: () => void }) {
+  // Remarks for the whole payment; each person's own is typed in their row.
+  const [remarks, setRemarks] = useState('')
   const qc = useQueryClient()
   const [debits, setDebits] = useState<LedgerLine[]>([emptyLedgerLine()])
   const [credits, setCredits] = useState<LedgerLine[]>([emptyLedgerLine()])
@@ -89,7 +99,7 @@ export function SalaryPostBar({ picked, payOf, onDone }: { picked: any[]; payOf:
   const lock = useRef(false)
   const toLines = (rows: LedgerLine[]) => filledLedgerLines(rows).map((r) => ({ ledger_id: r.ledger!.id, amount: Number(r.amount) }))
   const { mutate, isPending } = useMutation({
-    mutationFn: () => payrollService.postSalaries({ payments: ready.map((r) => ({ id: r.id, amount: payOf(r) })), debit: toLines(debits), credit: toLines(credits), payment_date: date }),
+    mutationFn: () => payrollService.postSalaries({ payments: ready.map((r) => ({ id: r.id, amount: payOf(r), remarks: remarkOf?.(r) ?? '' })), remarks, debit: toLines(debits), credit: toLines(credits), payment_date: date }),
     onSuccess: (res) => {
       if (res?.status !== 200) { toast.error(res?.message || 'Failed to save the payment'); return }
       toast.success(`${String(res.message).replace('Rs ', '₹')}. Approve it in Pay Roll > Salary Approvals.`)
@@ -97,6 +107,7 @@ export function SalaryPostBar({ picked, payOf, onDone }: { picked: any[]; payOf:
       qc.invalidateQueries({ queryKey: ['salary-report-all'] })
       setDebits([salaries ? { ledger: salaries, amount: '', auto: true } : emptyLedgerLine()])
       setCredits([emptyLedgerLine()])
+      setRemarks('')
       onDone()
     },
     onError: () => toast.error('Server error'),
@@ -123,6 +134,10 @@ export function SalaryPostBar({ picked, payOf, onDone }: { picked: any[]; payOf:
         <div>
           <Label>Payment Date <span className="text-red-500">*</span></Label>
           <DateRangePicker single max={todayISO()} from={date} to={date} onChange={(r) => { if (r.fromdate) setDate(r.fromdate) }} />
+        </div>
+        <div className="flex-1 min-w-[14rem] max-w-md">
+          <Label>Remarks (for the whole payment)</Label>
+          <Input data-pay-remarks maxLength={500} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Optional, e.g. November salaries, first part" />
         </div>
         {ready.length > 0 && (
           <div className={`flex flex-wrap gap-5 text-sm rounded-xl px-4 py-2.5 border ${balanced ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'}`}>
