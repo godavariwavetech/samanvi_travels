@@ -11,6 +11,7 @@ import { GroupBox } from './GroupBox'
 import { advancesColumn, arrearsColumn, extraFlags } from './salaryColumns'
 import { calendarMonth, periodEnding } from '@/lib/payPeriod'
 import { SalaryEditModal, salaryLock } from './SalaryEditModal'
+import { groupColumn } from './salaryColumns'
 import { paidColumns, payFlags } from './SalaryPostBar'
 import { usePermissions } from '@/lib/usePermissions'
 
@@ -123,6 +124,7 @@ export default function SalaryReportPage() {
 
   const columns: Column[] = [
     { label: 'Sl No', key: '_sl', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
+    groupColumn,
     { label: 'Type', key: '_kind', filterable: true, render: (v) => kindBadge(String(v)) },
     { label: 'Name', key: 'name', filterable: true, render: (v, r: any) => <div><div className="font-bold text-slate-800">{String(v ?? '—')}</div><div className="text-[11px] text-slate-400">{r.id_number || ''}{r.designation ? ` · ${r.designation}` : ''}</div></div> },
     { label: 'Period', key: '_period', filterable: true, render: (v, r: any) => <div><div className="font-semibold text-slate-700 whitespace-nowrap">{String(v)}</div><div className="text-[11px] text-slate-400 whitespace-nowrap">{formatDate(r.fromdate)} – {formatDate(r.todate)}</div></div> },

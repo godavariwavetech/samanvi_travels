@@ -10,7 +10,7 @@ import { payrollService } from '@/services/payroll.service'
 import { paidColumns, payFlags } from './SalaryPostBar'
 import { SalaryEditModal } from './SalaryEditModal'
 import { GroupBox } from './GroupBox'
-import { advancesColumn, arrearsColumn, extraFlags } from './salaryColumns'
+import { advancesColumn, arrearsColumn, extraFlags, groupColumn } from './salaryColumns'
 import { calendarMonth, periodEnding, recentMonths, recentPeriods, salaryFromNote } from '@/lib/payPeriod'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
@@ -276,6 +276,7 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
   )
   const payColumns: Column[] = [
     slNo,
+    groupColumn,
     { label: 'Name', key: 'name', filterable: true, render: (v) => <span className="font-bold text-slate-800">{String(v ?? '—')}</span> },
     {
       label: 'Change After Generation', key: 'change_status', filterable: true,

@@ -145,12 +145,12 @@ export function SalaryVouchers({ vouchers, loading }: {
             <div className="rounded-xl border border-slate-200 overflow-auto max-h-80">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-slate-100 text-left text-[11px] font-bold uppercase text-slate-500">
-                  <tr><th className="px-4 py-2">Sl No</th><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Role</th><th className="px-4 py-2">Pay Period</th><th className="px-4 py-2 text-right">Final Amount</th><th className="px-4 py-2 text-right">Paid In This Voucher</th><th className="px-4 py-2 text-right">Paid In All</th><th className="px-4 py-2 text-right">Balance</th><th className="px-4 py-2">Payment</th></tr>
+                  <tr><th className="px-4 py-2">Sl No</th><th className="px-4 py-2">Group ID</th><th className="px-4 py-2">Employee</th><th className="px-4 py-2">Role</th><th className="px-4 py-2">Pay Period</th><th className="px-4 py-2 text-right">Final Amount</th><th className="px-4 py-2 text-right">Paid In This Voucher</th><th className="px-4 py-2 text-right">Paid In All</th><th className="px-4 py-2 text-right">Balance</th><th className="px-4 py-2">Payment</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {view.salaries.map((s: any, i: number) => (
                     <tr key={s.id}>
-                      <td className="px-4 py-2 text-slate-500">{i + 1}</td><td className="px-4 py-2 font-semibold text-slate-800">{s.name}</td>
+                      <td className="px-4 py-2 text-slate-500">{i + 1}</td><td className="px-4 py-2 font-mono text-xs font-bold text-indigo-700">{s.batch_no || '—'}</td><td className="px-4 py-2 font-semibold text-slate-800">{s.name}</td>
                       <td className="px-4 py-2">{salaryKind(s)}</td><td className="px-4 py-2 whitespace-nowrap">{salaryPeriodLabel(s)}</td>
                       <td className="px-4 py-2 text-right">₹{formatAmount(s.final_amount)}</td><td className="px-4 py-2 text-right font-bold text-emerald-700">₹{formatAmount(s.pay_amount)}</td>
                       <td className="px-4 py-2 text-right">₹{formatAmount(s.paid_amount)}</td><td className="px-4 py-2 text-right font-bold text-red-600">{Number(s.balance) ? `₹${formatAmount(s.balance)}` : <span className="font-normal text-slate-300">—</span>}</td>

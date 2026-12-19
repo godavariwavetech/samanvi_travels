@@ -96,6 +96,45 @@ sqldb.query(`CREATE TABLE IF NOT EXISTS salary_generated (
   });
 });
 
+// Group ID: everyone moved to Salary Payables in one go shares a batch_no,
+// SG<YYMMDD><NNN> after the day they were moved. Rows from before groups
+// existed are grouped by the moment they were moved together.
+var GROUP_HEAD = function (ymd) { return 'SG' + String(ymd).slice(2, 4) + String(ymd).slice(5, 7) + String(ymd).slice(8, 10); };
+function nextGroupNo(conn, ymd, cb) {
+  var head = GROUP_HEAD(ymd);
+  conn.query('SELECT MAX(CAST(SUBSTRING(batch_no, ?) AS UNSIGNED)) AS last FROM salary_generated WHERE batch_no LIKE ?', [head.length + 1, head + '%'], function (err, rows) {
+    if (err) return cb(err);
+    cb(null, head + String((Number(rows && rows[0] && rows[0].last) || 0) + 1).padStart(3, '0'));
+  });
+}
+(function groupColumn() {
+  var fill = function () {
+    sqldb.query("SELECT pay_type, period, DATE_FORMAT(generated_at, '%Y-%m-%d %H:%i:%s') AS at, COALESCE(generated_by_name, '') AS who FROM salary_generated WHERE batch_no IS NULL OR batch_no = '' GROUP BY pay_type, period, at, who ORDER BY at, pay_type, period", function (err, groups) {
+      if (err) return console.log('[DB] salary groups:', err.message);
+      var i = 0;
+      (function next() {
+        if (i >= groups.length) { if (groups.length) console.log('[DB] salary_generated: ' + groups.length + ' earlier moves given a Group ID'); return; }
+        var g = groups[i++];
+        nextGroupNo(sqldb, g.at, function (nErr, no) {
+          if (nErr) return console.log('[DB] salary groups:', nErr.message);
+          sqldb.query("UPDATE salary_generated SET batch_no = ? WHERE (batch_no IS NULL OR batch_no = '') AND pay_type = ? AND period = ? AND DATE_FORMAT(generated_at, '%Y-%m-%d %H:%i:%s') = ? AND COALESCE(generated_by_name, '') = ?", [no, g.pay_type, g.period, g.at, g.who], function (uErr) {
+            if (uErr) return console.log('[DB] salary groups:', uErr.message);
+            next();
+          });
+        });
+      })();
+    });
+  };
+  sqldb.query("SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'salary_generated' AND COLUMN_NAME = 'batch_no'", function (err, rows) {
+    if (err) return console.log('[DB] salary_generated.batch_no:', err.message);
+    if (rows && rows.length) return fill();
+    sqldb.query('ALTER TABLE salary_generated ADD COLUMN batch_no VARCHAR(20) DEFAULT NULL, ADD KEY idx_sg_batch (batch_no)', function (aErr) {
+      if (aErr && !/Duplicate/i.test(aErr.message)) return console.log('[DB] salary_generated.batch_no:', aErr.message);
+      fill();
+    });
+  });
+})();
+
 // Payments made against salaries: one row per salary in each voucher. A salary
 // can be paid in parts over several vouchers; Final Amount less what its live
 // vouchers paid is its balance, and with nothing left it is Paid.
@@ -472,7 +511,7 @@ exports.vouchersMdl = function (data, callback) {
       if (vErr) return callback(vErr);
       var ids = Array.from(new Set(res[1].map(function (p) { return Number(p.salary_id); })));
       if (!ids.length) return callback(null, []);
-      sqldb.query('SELECT id, name, person_type, is_van, pay_type, period, fromdate, todate, duty_amount, arrears, advances, final_amount, status, posted_at, c_number FROM salary_generated WHERE d_in = 0 AND id IN (?) ORDER BY name, id', [ids], function (sErr, salaries) {
+      sqldb.query('SELECT id, batch_no, name, person_type, is_van, pay_type, period, fromdate, todate, duty_amount, arrears, advances, final_amount, status, posted_at, c_number FROM salary_generated WHERE d_in = 0 AND id IN (?) ORDER BY name, id', [ids], function (sErr, salaries) {
         if (sErr) return callback(sErr);
         loadPaid(sqldb, ids, function (pErr, map) {
           if (pErr) return callback(pErr);
@@ -565,23 +604,26 @@ exports.generateMdl = function (auth, data, callback) {
           if (cErr) return callback(cErr);
           conn.beginTransaction(function (tErr) {
             if (tErr) { conn.release(); return callback(tErr); }
+              nextGroupNo(conn, nowIST(), function (gErr, groupNo) {
+                if (gErr) return conn.rollback(function () { conn.release(); callback(gErr); });
                 var values = picked.map(function (r) {
                   var lv = map[r.person_type + '|' + r.person_id];
                   var a = amountsOf(lv, r.arrears, r.advances);
                   return ['', period, a.fromdate || dates.fromdate, a.todate || dates.todate, lv.person_type, Number(lv.person_id), lv.name, lv.dl_name, lv.id_number,
                     lv.person_type === 'driver' && lv.is_van ? 1 : 0, a.trips, a.duties, a.halts, a.rate, a.duty_amount, money(r.arrears), money(r.advances), a.final_amount,
-                    String(r.remarks || '').slice(0, 2000), 'Pending', user.id, user.name, a.present_days, a.absent_days, lv.designation || null, payType, a.monthly_salary, a.paid_days, a.target_trips];
+                    String(r.remarks || '').slice(0, 2000), 'Pending', user.id, user.name, a.present_days, a.absent_days, lv.designation || null, payType, a.monthly_salary, a.paid_days, a.target_trips, groupNo];
                 });
                 conn.query(`INSERT INTO salary_generated (c_number, period, fromdate, todate, person_type, person_id, name, dl_name, id_number,
-                    is_van, trips, duties, halts, rate, duty_amount, arrears, advances, final_amount, remarks, status, generated_by_id, generated_by_name, present_days, absent_days, designation, pay_type, monthly_salary, paid_days, target_trips) VALUES ?`,
+                    is_van, trips, duties, halts, rate, duty_amount, arrears, advances, final_amount, remarks, status, generated_by_id, generated_by_name, present_days, absent_days, designation, pay_type, monthly_salary, paid_days, target_trips, batch_no) VALUES ?`,
                   [values], function (iErr) {
                     if (iErr) return conn.rollback(function () { conn.release(); callback(iErr); });
                     conn.commit(function (cmErr) {
                       conn.release();
                       if (cmErr) return callback(cmErr);
-                      callback(null, { status: 200, message: picked.length + ' salar' + (picked.length === 1 ? 'y' : 'ies') + ' moved to Salary Payables' });
+                      callback(null, { status: 200, message: picked.length + ' salar' + (picked.length === 1 ? 'y' : 'ies') + ' moved to Salary Payables as group ' + groupNo, group: groupNo });
                     });
                   });
+              });
           });
         });
       });

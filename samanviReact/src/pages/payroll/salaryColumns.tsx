@@ -39,3 +39,9 @@ export const salaryPeriodLabel = (r: any) => {
   const p = r.pay_type === 'monthly' && String(r.fromdate ?? '').slice(8, 10) !== '21' ? calendarMonth(y, m) : periodEnding(y, m)
   return `${p.month} (${p.range})`
 }
+
+/** The group a salary was moved to Salary Payables in (everyone ticked together shares one). */
+export const groupColumn: Column = {
+  label: 'Group ID', key: 'batch_no', filterable: true, ownRefRender: true,
+  render: (v) => v ? <span className="font-mono font-bold text-indigo-700 whitespace-nowrap">{String(v)}</span> : <span className="text-slate-300">—</span>,
+}

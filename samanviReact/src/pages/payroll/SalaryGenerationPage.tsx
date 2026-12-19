@@ -10,7 +10,7 @@ import { payrollService } from '@/services/payroll.service'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
 import { periodEnding, recentPeriods } from '@/lib/payPeriod'
-import { advancesColumn, arrearsColumn, extraFlags, periodCell } from './salaryColumns'
+import { advancesColumn, arrearsColumn, extraFlags, groupColumn, periodCell } from './salaryColumns'
 import { paidColumns, payFlags } from './SalaryPostBar'
 import { SalaryEditModal } from './SalaryEditModal'
 import { PersonDutiesModal, type DutiesTarget } from './PersonDutiesModal'
@@ -155,6 +155,7 @@ const monthFooter = (rows: any[]) => ({
 
 const generatedCols: Column[] = [
   { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
+  groupColumn,
   { label: 'Pay Period', key: 'period_label', filterable: true, render: periodCell },
   {
     label: 'Employee', key: 'name', filterable: true,
@@ -394,7 +395,7 @@ export default function SalaryGenerationPage() {
   })
   const genColumns = useMemo(() => {
     const c = [...generatedCols]
-    c.splice(3, 0, changeColumn((r) => updateSalary({ id: r.id, refresh: true }), updating))
+    c.splice(4, 0, changeColumn((r) => updateSalary({ id: r.id, refresh: true }), updating))
     return c
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [updating])
