@@ -72,6 +72,26 @@ const today = todayISO()
 const firstOfMonth = today.slice(0, 8) + '01'
 
 const num = (v: any) => Number(v) || 0
+const noCell = <span className="text-slate-300">—</span>
+// The Payables vouchers (or Already Paid marks) that paid the trip's dues: "V261212051:1450:Name|...".
+const paidRefsCell = (v: unknown) => {
+  const list = String(v ?? '').split('|').filter(Boolean).map((x) => { const [no, amount, ...name] = x.split(':'); return { no, amount: num(amount), name: name.join(':') } })
+  if (!list.length) return noCell
+  return (
+    <div className="min-w-[12rem] space-y-0.5 text-xs">
+      {list.map((x, i) => (
+        <div key={i} className="flex items-center gap-2 whitespace-nowrap" title={x.name ? `Paid to ${x.name}` : undefined}>
+          <span className="font-mono font-bold text-blue-700">{x.no}</span>
+          <span className="font-semibold text-emerald-700">₹{x.amount.toLocaleString('en-IN')}</span>
+          {x.name && <span className="text-slate-400 truncate max-w-[9rem]">{x.name}</span>}
+        </div>
+      ))}
+    </div>
+  )
+}
+const ledgerColumns: Column[] = [
+  { label: 'Paid Through (Payables)', key: '_paid', filterable: true, ownRefRender: true, filterOptions: ['Paid', 'Not paid'].map((o) => ({ label: o, value: o })), render: (_v, r: any) => paidRefsCell(r.paid_refs) },
+]
 // Per-trip opting rate off the Service No master. The amount is edited there as
 // optDriverSalary / optHelperSalary; the older optDriver / optHelper columns
 // carry the same figure only on rows the legacy Angular master wrote (it had no
@@ -315,7 +335,7 @@ export default function TripExpensesPage() {
   // once authorized, ready for its expense.
   const trips: any[] = (listData?.data ?? []).filter((t: any) => !awaitingAuthorizationBeforeExpense(t))
     // Ledger names as arrays so the Debit / Credit Ledgers column filters list each ledger.
-    .map((t: any) => ({ ...t, debit_ledgers: ledgerLines(t, 'debit').map((l) => l.name), credit_ledgers: ledgerLines(t, 'credit').map((l) => l.name) }))
+    .map((t: any) => ({ ...t, debit_ledgers: ledgerLines(t, 'debit').map((l) => l.name), credit_ledgers: ledgerLines(t, 'credit').map((l) => l.name), _paid: t.paid_refs ? 'Paid' : 'Not paid' }))
   const isVan = (t: any) => String(t.vehicle_type ?? '').toLowerCase() === 'van'
   const isFiled = (t: any) => Number(t.status) === 1
   const vehicleTrips = vehicleTab === 'Van' ? trips.filter(isVan) : trips.filter((t) => !isVan(t))
@@ -1884,6 +1904,7 @@ export default function TripExpensesPage() {
         ? <span className="font-bold text-slate-900">₹{num(v).toLocaleString('en-IN')}</span>
         : <span className="text-slate-300">—</span>,
     },
+    ...ledgerColumns,
   ]
 
   // The Van tab shows what a van trip was created with - line code, pick/drop,
@@ -1940,6 +1961,7 @@ export default function TripExpensesPage() {
         )
       },
     },
+    ...ledgerColumns,
   ]
 
   return (

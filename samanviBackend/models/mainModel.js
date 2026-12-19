@@ -3214,7 +3214,18 @@ var TRIP_LEDGER_LINES_SQL = `COALESCE(
   COALESCE(
     (SELECT GROUP_CONCAT(x.amount ORDER BY x.id SEPARATOR '|') FROM mainvoucher_subt x WHERE x.c_number = t.voucher_number AND x.account_type LIKE 'Credit%' AND x.d_in = 0),
     (SELECT GROUP_CONCAT(COALESCE(e.credit_amount, e.amount) ORDER BY e.id SEPARATOR '|') FROM expensive_details e WHERE e.c_number = t.c_number AND e.account_type LIKE 'Credit%' AND e.d_in = 0)
-  ) AS credit_lines_amounts,`;
+  ) AS credit_lines_amounts,
+  -- Which payment settled the trip's dues: "V261212051:1450|AP00003:500", one
+  -- entry per paid line - the Payables voucher, or the Already Paid mark - with
+  -- what was paid of it. Off the filed expense rows and the trip's own voucher.
+  NULLIF(CONCAT_WS('|',
+    (SELECT GROUP_CONCAT(CONCAT(COALESCE(l.c_number, (SELECT CONCAT('AP', LPAD(ap.id, 5, '0')) FROM payables_already_paid ap WHERE ap.source_table = 'expensive_details' AND ap.source_id = e.id AND ap.undone_at IS NULL ORDER BY ap.id DESC LIMIT 1), 'Paid'), ':', e.payment, ':', e.expensives) ORDER BY e.id SEPARATOR '|')
+       FROM expensive_details e LEFT JOIN payables_settled_links l ON l.source_table = 'expensive_details' AND l.source_id = e.id
+      WHERE e.c_number = t.c_number AND e.d_in = 0 AND e.isedited > 0 AND e.payment > 0),
+    (SELECT GROUP_CONCAT(CONCAT(COALESCE(l.c_number, NULLIF(x.payables_settled_by, ''), (SELECT CONCAT('AP', LPAD(ap.id, 5, '0')) FROM payables_already_paid ap WHERE ap.source_table = 'mainvoucher_subt' AND ap.source_id = x.id AND ap.undone_at IS NULL ORDER BY ap.id DESC LIMIT 1), 'Paid'), ':', x.payment, ':', x.expensives) ORDER BY x.id SEPARATOR '|')
+       FROM mainvoucher_subt x LEFT JOIN payables_settled_links l ON l.source_table = 'mainvoucher_subt' AND l.source_id = x.id
+      WHERE x.c_number = t.voucher_number AND t.voucher_number <> '' AND x.d_in = 0 AND x.isedited > 0 AND x.payment > 0)
+  ), '') AS paid_refs,`;
 
 exports.getexpensesMdl = function (data, callback) {
   var cntxtDtls = "in getexpensesMdl";
