@@ -46,6 +46,8 @@ export default function AdminApprovalsPage() {
   // standard approval tabs Fuel uses.
   const [tab, setTab] = useState<TabKey>(canAuthorize ? 'To Authorize' : 'pending')
   const [viewTrip, setViewTrip] = useState<any>(null)
+  // A Payables voucher opened from the approved list's Payables Vouchers column.
+  const [viewVoucher, setViewVoucher] = useState<string | null>(null)
   const [editRef, setEditRef] = useState<string | null>(null)
   const [selectedTrips, setSelectedTrips] = useState<any[]>([])
   const [bulkApproving, setBulkApproving] = useState(false)
@@ -186,7 +188,7 @@ export default function AdminApprovalsPage() {
     _trips: vanTripCount(t),
     debit_ledger_name: ledgerLines(t, 'debit').map((l) => l.name),
     credit_ledger_name: ledgerLines(t, 'credit').map((l) => l.name),
-    _debit: ledgerLines(t, 'debit'), _credit: ledgerLines(t, 'credit'),
+    _debit: ledgerLines(t, 'debit'), _credit: ledgerLines(t, 'credit'), _paid: t.paid_refs ? 'Paid' : 'Not paid',
   })), [filtered])
 
   const pendingCount = allTrips.filter(awaitingApproval).length
@@ -252,6 +254,29 @@ export default function AdminApprovalsPage() {
       { label: 'Debit Ledger', key: 'debit_ledger_name', filterable: true, headerClassName: 'bg-emerald-600', render: (_v: unknown, r: any) => ledgerCell(r._debit) } as Column,
       { label: 'Credit Ledger', key: 'credit_ledger_name', filterable: true, headerClassName: 'bg-emerald-600', render: (_v: unknown, r: any) => ledgerCell(r._credit) } as Column,
     ]),
+    // The Payables vouchers (or Already Paid marks) that paid the trip's dues;
+    // a voucher number opens that voucher's details.
+    ...(tab === 'approved' ? [{
+      label: 'Payables Vouchers', key: '_paid', filterable: true, ownRefRender: true, headerClassName: 'bg-emerald-600',
+      filterOptions: ['Paid', 'Not paid'].map((o) => ({ label: o, value: o })),
+      render: (_v: unknown, r: any) => {
+        const list = String(r.paid_refs ?? '').split('|').filter(Boolean).map((x) => { const [no, amount, ...name] = x.split(':'); return { no, amount: Number(amount) || 0, name: name.join(':') } })
+        if (!list.length) return <span className="text-slate-300">—</span>
+        return (
+          <div className="min-w-[12rem] space-y-0.5 text-xs">
+            {list.map((x, i) => (
+              <div key={i} className="flex items-center gap-2 whitespace-nowrap" title={x.name ? `Paid to ${x.name}` : undefined}>
+                {/^(AP|Paid)/.test(x.no)
+                  ? <span className="font-mono font-bold text-slate-600" title="Marked Already Paid in Payables (no voucher)">{x.no}</span>
+                  : <button type="button" data-payable-voucher onClick={() => setViewVoucher(x.no)} title="Open this Payables voucher" className="font-mono font-bold text-blue-700 underline decoration-dotted underline-offset-2 hover:text-blue-900">{x.no}</button>}
+                <span className="font-semibold text-emerald-700">₹{x.amount.toLocaleString('en-IN')}</span>
+                {x.name && <span className="text-slate-400 truncate max-w-[9rem]">{x.name}</span>}
+              </div>
+            ))}
+          </div>
+        )
+      },
+    } as Column] : []),
     // The expense's own remarks once it is filed; the trip's from creation before that.
     { label: 'Remarks', key: 'remarks', render: (v, r: any) => <span className="text-xs text-slate-500 truncate max-w-[10rem] block">{String(r.expense_remarks || v || '—')}</span> },
     ...(tab === 'rejected' ? [{ label: 'Reason', key: 'rejection_reason', render: (v: unknown) => v ? <span className="text-red-700 text-xs max-w-[220px] line-clamp-2 block">{String(v)}</span> : <span className="text-slate-300">—</span> } as Column] : []),
@@ -351,6 +376,8 @@ export default function AdminApprovalsPage() {
         <VoucherApprovalsPage viewRef={String(viewTrip.voucher_number)}
           onViewClose={() => { setViewTrip(null); refreshAfterStatus(); qc.invalidateQueries({ queryKey: ['voucher-search'] }) }} />
       )}
+      {/* The Payables voucher behind a number in the Payables Vouchers column */}
+      {viewVoucher && <VoucherApprovalsPage key={viewVoucher} viewRef={viewVoucher} onViewClose={() => setViewVoucher(null)} />}
       {viewTrip && !viewTrip.voucher_number && (
         <ReferenceAuditModal reference={String(viewTrip.c_number ?? '')} initialRecord={viewTrip} moduleLabel="Trip"
           onClose={() => setViewTrip(null)}
