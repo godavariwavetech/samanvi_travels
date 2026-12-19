@@ -11,6 +11,7 @@ import { GroupBox } from './GroupBox'
 import { advancesColumn, arrearsColumn, extraFlags } from './salaryColumns'
 import { calendarMonth, periodEnding } from '@/lib/payPeriod'
 import { SalaryEditModal, salaryLock } from './SalaryEditModal'
+import { paidColumns, payFlags } from './SalaryPostBar'
 import { usePermissions } from '@/lib/usePermissions'
 
 // Pay Roll > Salary Report: every salary generated, for drivers, van drivers,
@@ -65,9 +66,7 @@ export default function SalaryReportPage() {
     ...extraFlags(r),
     _kind: kindOf(r),
     _period: periodLabel(r),
-    // Pending until Salary Payments posts it to a voucher; then the voucher's stage.
-    _status: r.status === 'Paid' ? 'Paid' : r.voucher_status === null || r.voucher_status === undefined ? 'Not yet posted'
-      : `Voucher ${['pending approval', 'approved', 'rejected'][Number(r.voucher_status)] ?? ''}`,
+    ...payFlags(r),
     _base: r.pay_type === 'monthly' ? Number(r.monthly_salary) || 0 : Number(r.rate) || 0,
   })), [data])
 
@@ -96,7 +95,7 @@ export default function SalaryReportPage() {
     },
     onError: () => toast.error('Server error'),
   })
-  // The ticked salaries as they stand now, without paid ones and approved vouchers.
+  // The ticked salaries as they stand now, without the fully paid ones.
   const toRegenerate = rows.filter((r) => !salaryLock(r) && picked.some((p) => p.id === r.id))
   // One after another: each is worked out again on the server from its own period.
   const regenerate = async (list: any[]) => {
@@ -124,7 +123,6 @@ export default function SalaryReportPage() {
 
   const columns: Column[] = [
     { label: 'Sl No', key: '_sl', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
-    { label: 'Salary No', key: 'c_number', filterable: true, render: (v) => String(v ?? '') ? <span className="font-mono font-semibold">{String(v)}</span> : <span className="text-slate-300">—</span> },
     { label: 'Type', key: '_kind', filterable: true, render: (v) => kindBadge(String(v)) },
     { label: 'Name', key: 'name', filterable: true, render: (v, r: any) => <div><div className="font-bold text-slate-800">{String(v ?? '—')}</div><div className="text-[11px] text-slate-400">{r.id_number || ''}{r.designation ? ` · ${r.designation}` : ''}</div></div> },
     { label: 'Period', key: '_period', filterable: true, render: (v, r: any) => <div><div className="font-semibold text-slate-700 whitespace-nowrap">{String(v)}</div><div className="text-[11px] text-slate-400 whitespace-nowrap">{formatDate(r.fromdate)} – {formatDate(r.todate)}</div></div> },
@@ -143,8 +141,7 @@ export default function SalaryReportPage() {
     arrearsColumn('Arrears / Bonus'),
     advancesColumn('Advances / Deductions'),
     { label: 'Final', key: 'final_amount', align: 'right', render: (v) => <span className="font-extrabold text-emerald-700">{rupees(v)}</span> },
-    { label: 'Status', key: '_status', filterable: true, render: (v, r: any) => <Badge variant={r.status === 'Paid' ? 'success' : String(r.c_number ?? '') ? 'info' : 'warning'}>{String(v)}</Badge> },
-    { label: 'Payment Date', key: 'payment_date', render: (v) => v ? formatDate(v) : <span className="text-slate-300">—</span> },
+    ...paidColumns,
   ]
   const footer = (list: any[]) => ({
     name: `${list.length} salar${list.length === 1 ? 'y' : 'ies'}`,

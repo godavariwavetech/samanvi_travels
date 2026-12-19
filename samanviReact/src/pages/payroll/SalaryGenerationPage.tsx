@@ -11,9 +11,8 @@ import { formatDate, formatDateTime } from '@/lib/utils'
 
 import { periodEnding, recentPeriods } from '@/lib/payPeriod'
 import { advancesColumn, arrearsColumn, extraFlags, periodCell } from './salaryColumns'
-import { GeneratedSwitch, SalaryPostBar, canPost, voucherCell } from './SalaryPostBar'
+import { paidColumns, payFlags } from './SalaryPostBar'
 import { SalaryEditModal } from './SalaryEditModal'
-import { SalaryVouchers, useSalaryVouchers } from './SalaryVouchers'
 import { PersonDutiesModal, type DutiesTarget } from './PersonDutiesModal'
 
 const rupees = (v: unknown) => `₹${Number(v ?? 0).toLocaleString('en-IN')}`
@@ -56,7 +55,7 @@ function sheetColumns(inputs: Record<string, SalaryInputs>, setInput: (key: stri
       label: 'Employee', key: 'name', filterable: true,
       render: (v, r: any) => employeeCell(v, r, <>
         {r._changed > 0 && <span title="Crew changed on some of this person's trips - see Crew Changes below" className="ml-2"><Badge variant="warning">Changed</Badge></span>}
-        {generatedRef[personKey(r)] && <span title={generatedRef[personKey(r)].includes('Changed') ? 'Trips changed after this salary was made - see the Changed After Generation tab' : 'Already in Salary Payments for this period'} className="ml-2"><Badge variant={generatedRef[personKey(r)].includes('Changed') ? 'danger' : 'success'}>{generatedRef[personKey(r)]}</Badge></span>}
+        {generatedRef[personKey(r)] && <span title={generatedRef[personKey(r)].includes('Changed') ? 'Trips changed after this salary was made - see the Changed After Generation tab' : 'Already moved to Salary Payables for this period'} className="ml-2"><Badge variant={generatedRef[personKey(r)].includes('Changed') ? 'danger' : 'success'}>{generatedRef[personKey(r)]}</Badge></span>}
       </>),
     },
     { label: 'Role', key: 'role_label', filterable: true, render: (v) => roleBadge(String(v)) },
@@ -80,8 +79,6 @@ function sheetColumns(inputs: Record<string, SalaryInputs>, setInput: (key: stri
     { label: 'Final Amount (₹)', key: 'final_amount', align: 'right', render: (v) => <span className={`font-extrabold ${Number(v) < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{rupees(v)}</span> },
   ]
 }
-
-const statusBadge = (v: unknown) => <Badge variant={v === 'Paid' ? 'success' : v === 'Pending' ? 'warning' : 'info'}>{String(v || 'Generated')}</Badge>
 
 const sumOf = (rows: any[], key: string) => rows.reduce((s, r) => s + (Number(r[key]) || 0), 0)
 
@@ -108,6 +105,8 @@ const generatedFooter = (rows: any[]) => ({
   _arrears: rupees(sumOf(rows, 'arrears')),
   _advances: rupees(sumOf(rows, 'advances')),
   final_amount: <span className="text-emerald-700">{rupees(sumOf(rows, 'final_amount'))}</span>,
+  paid_amount: rupees(sumOf(rows, 'paid_amount')),
+  balance: <span className="text-red-600">{rupees(sumOf(rows, 'balance'))}</span>,
 })
 
 const periodLabel = (key: string) => {
@@ -170,12 +169,8 @@ const generatedCols: Column[] = [
   arrearsColumn('Arrears / Bonus (₹)'),
   advancesColumn('Advances / Deductions (₹)'),
   { label: 'Final Amount (₹)', key: 'final_amount', align: 'right', render: (v) => <span className="font-extrabold text-emerald-600">{rupees(v)}</span> },
-  { label: 'Debit Ledger', key: 'debit_ledger_name', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
-  { label: 'Credit Ledger', key: 'credit_ledger_name', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
-  { label: 'Payment Date', key: 'payment_date', filterable: true, render: (v) => v ? formatDate(String(v)) : <span className="text-slate-300">—</span> },
-  { label: 'Voucher', key: 'voucher_label', filterable: true, ownRefRender: true, render: voucherCell },
+  ...paidColumns,
   { label: 'Remarks', key: 'remarks', render: (v) => v ? <span className="text-xs text-slate-600">{String(v)}</span> : <span className="text-slate-300">—</span> },
-  { label: 'Status', key: 'status', filterable: true, render: (v, r: any) => <div>{statusBadge(v)}{r.paid_at && <div className="text-[10px] text-slate-400 mt-0.5">{r.paid_by_name} · {formatDateTime(r.paid_at)}</div>}</div> },
   { label: 'Generated', key: 'generated_by_name', filterable: true, render: (v, r: any) => <div className="text-xs"><div className="font-medium text-slate-700">{String(v ?? '—')}</div><div className="text-slate-400">{formatDateTime(r.generated_at)}</div></div> },
 ]
 
@@ -272,10 +267,10 @@ export default function SalaryGenerationPage() {
   const generated: any[] = useMemo(() => (genData?.data ?? []).map((r: any) => ({
     ...r,
     ...extraFlags(r),
+    ...payFlags(r),
     is_van: !!Number(r.is_van),
     role_label: roleLabel({ ...r, is_van: !!Number(r.is_van) }),
     period_label: periodLabel(String(r.period)),
-    voucher_label: r.voucher_status === null || r.voucher_status === undefined ? '' : `${r.c_number} · ${['Pending approval', 'Approved', 'Rejected'][Number(r.voucher_status)] ?? ''}`,
     change_status: r.needs_attention ? 'Changed' : 'No change',
   })), [genData])
   const attention = generated.filter((r) => r.needs_attention)
@@ -303,7 +298,7 @@ export default function SalaryGenerationPage() {
   // Employees already generated for the sheet's period: their S number.
   const generatedRef: Record<string, string> = useMemo(() => {
     const out: Record<string, string> = {}
-    if (applied) generated.filter((g) => g.period === applied.key).forEach((g) => { out[personKey(g)] = (g.c_number ? `Generated ${g.c_number}` : 'In Salary Payments') + (g.needs_attention ? ' · Changed' : '') })
+    if (applied) generated.filter((g) => g.period === applied.key).forEach((g) => { out[personKey(g)] = (g.status === 'Paid' ? 'Paid' : g.status === 'Part Paid' ? 'Part paid' : 'In Salary Payables') + (g.needs_attention ? ' · Changed' : '') })
     return out
   }, [generated, applied])
 
@@ -352,14 +347,7 @@ export default function SalaryGenerationPage() {
     setTab('Salary Sheet')
   }
 
-  const { vouchers, loading: vouchersLoading } = useSalaryVouchers('duty')
-  const [postPicked, setPostPicked] = useState<any[]>([])
-  // The ticked payments as they stand now (an edit after ticking included).
-  const [showDone, setShowDone] = useState(false)
-  const toGenerate = shownGenerated.filter(canPost)
-  const paymentRows = showDone ? shownGenerated.filter((r) => !canPost(r)) : toGenerate
-  const postRows = toGenerate.filter((r) => postPicked.some((p) => p.id === r.id))
-  const refreshGenerated = () => qc.invalidateQueries({ queryKey: ['salary-generated'] })
+  const refreshGenerated = () => { qc.invalidateQueries({ queryKey: ['salary-generated'] }); qc.invalidateQueries({ queryKey: ['salary-report-all'] }) }
 
   // Generate the ticked employees: one S-numbered salary each.
   // Set on the first click, before any re-render, so a double click cannot
@@ -373,9 +361,9 @@ export default function SalaryGenerationPage() {
     }),
     onSuccess: (res) => {
       if (res?.status !== 200) { toast.error(res?.message || 'Failed to generate salaries'); return }
-      toast.success(`${res.message}. Pick the ledgers there and press Generate.`)
+      toast.success(`${res.message}. Pay them in Pay Roll > Salary Payables.`)
       setGenPeriod(applied?.key ?? '')
-      setTab('Salary Payments')
+      setTab('Moved to Payables')
       setInputs((prev) => { const next = { ...prev }; picked.forEach((r) => { delete next[personKey(r)] }); return next })
       setPicked([])
       refreshGenerated()
@@ -386,7 +374,7 @@ export default function SalaryGenerationPage() {
   const pickedToGenerate = picked.filter((r) => !generatedRef[personKey(r)])
   const runGenerate = () => {
     if (genLockRef.current || generating) return
-    if (!pickedToGenerate.length) { toast.error('Tick the employees to move (those already in Salary Payments are skipped)'); return }
+    if (!pickedToGenerate.length) { toast.error('Tick the employees to move (those already in Salary Payables are skipped)'); return }
     const bad = pickedToGenerate.find((r) => Number(r.arrears) < 0 || Number(r.advances) < 0)
     if (bad) { toast.error(`Arrears and advances cannot be negative (${bad.name})`); return }
     genLockRef.current = true
@@ -509,15 +497,15 @@ export default function SalaryGenerationPage() {
           {' '}A bus trip with only one driver counts for them as Driver 1 and Driver 2 (2 duties).
           {' '}<Link to="/payroll/monthly/van-drivers" className="text-blue-600 underline">Van drivers (VD)</Link> and <Link to="/payroll/monthly/staff" className="text-blue-600 underline">staff</Link> are on Monthly Salaries.
           {' '}Halts are counted but not paid here. Final Amount = Duty Amount + Arrears / Bonus − Advances / Deductions.
-          {' '}Tick employees and press <strong>Move to Salary Payments</strong>; the serial number is given there, when you pick the ledgers and press Generate.
+          {' '}Tick employees and press <strong>Move to Salary Payables</strong>; they are paid, in full or in parts, on <Link to="/payroll/payables" className="text-blue-600 underline">Salary Payables</Link>.
         </p>
       </GlassCard>
 
       <TopNavTabs
-        tabs={['Salary Sheet', 'Salary Payments', 'Generated Vouchers', 'Changed After Generation', 'Crew Changes', 'Month-wise Report']}
+        tabs={['Salary Sheet', 'Moved to Payables', 'Changed After Generation', 'Crew Changes', 'Month-wise Report']}
         activeTab={tab}
         onChange={setTab}
-        counts={{ 'Salary Sheet': list.length, 'Salary Payments': toGenerate.length, 'Generated Vouchers': vouchers.length, 'Changed After Generation': attention.length, 'Crew Changes': changes.length, 'Month-wise Report': months.length }}
+        counts={{ 'Salary Sheet': list.length, 'Moved to Payables': shownGenerated.length, 'Changed After Generation': attention.length, 'Crew Changes': changes.length, 'Month-wise Report': months.length }}
       />
 
       {tab === 'Salary Sheet' && (<>
@@ -566,7 +554,7 @@ export default function SalaryGenerationPage() {
           onSelectionChange={setPicked}
           selectionActions={
             <Button size="sm" onClick={runGenerate} disabled={generating || genLock || pickedToGenerate.length === 0}>
-              <FileCheck2 className="w-4 h-4" /> {generating || genLock ? 'Moving…' : `Move to Salary Payments (${pickedToGenerate.length})`}
+              <FileCheck2 className="w-4 h-4" /> {generating || genLock ? 'Moving…' : `Move to Salary Payables (${pickedToGenerate.length})`}
             </Button>
           }
           columnFilters={columnFilters}
@@ -581,21 +569,21 @@ export default function SalaryGenerationPage() {
       {!applied && (
         <GlassCard className="p-12 text-center">
           <Calculator className="w-12 h-12 text-slate-300 mx-auto mb-4" />
-          <p className="text-slate-500 font-medium">Pick a pay period and click <strong>Show Sheet</strong>, tick the employees and press <strong>Move to Salary Payments</strong>.</p>
+          <p className="text-slate-500 font-medium">Pick a pay period and click <strong>Show Sheet</strong>, tick the employees and press <strong>Move to Salary Payables</strong>.</p>
         </GlassCard>
       )}
 
       </>)}
 
-      {tab === 'Salary Payments' && (<>
+      {tab === 'Moved to Payables' && (<>
       {(() => {
         const paid = shownGenerated.filter((r) => r.status === 'Paid')
         const cards = [
           { label: 'Salaries', value: shownGenerated.length, icon: FileCheck2, color: 'from-blue-500 to-indigo-500' },
-          { label: 'Not Paid', value: shownGenerated.length - paid.length, icon: PauseCircle, color: 'from-amber-400 to-orange-500' },
-          { label: 'Paid', value: paid.length, icon: Users, color: 'from-emerald-400 to-teal-500' },
+          { label: 'Still To Pay', value: shownGenerated.length - paid.length, icon: PauseCircle, color: 'from-amber-400 to-orange-500' },
+          { label: 'Fully Paid', value: paid.length, icon: Users, color: 'from-emerald-400 to-teal-500' },
           { label: 'Total Final Amount', value: rupees(sumOf(shownGenerated, 'final_amount')), icon: Wallet, color: 'from-sky-400 to-blue-500' },
-          { label: 'Paid Amount', value: rupees(sumOf(paid, 'final_amount')), icon: Wallet, color: 'from-emerald-500 to-green-600' },
+          { label: 'Paid Amount', value: rupees(sumOf(shownGenerated, 'paid_amount')), icon: Wallet, color: 'from-emerald-500 to-green-600' },
         ]
         return (
           <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
@@ -613,23 +601,18 @@ export default function SalaryGenerationPage() {
           </div>
         )
       })()}
-      {/* Ticked rows get their S serial number from the ledger bar over the rows; editable until paid. */}
+      {/* Moved salaries: edit, regenerate or delete here; they are paid on Salary Payables. */}
       <DataTable
-        key={showDone ? 'done' : 'todo'}
-        title={`${showDone ? 'Generated Salaries' : 'Salaries to Generate'}${genPeriod ? ` — ${periodLabel(genPeriod)}` : ' (all periods)'}`}
+        title={`Salaries Moved to Payables${genPeriod ? ` — ${periodLabel(genPeriod)}` : ' (all periods)'}`}
         columns={genColumns}
-        data={paymentRows}
+        data={shownGenerated}
         loading={genLoading}
-        actions={['edit', 'regenerate', 'approve', 'delete']}
-        tableTop={showDone ? undefined : <SalaryPostBar picked={postRows} onDone={() => { setPostPicked([]); setTab('Generated Vouchers') }} />}
-        selectable={!showDone}
-        rowKey={(r: any) => `${r.id}|${r.status}|${r.voucher_label}`}
-        onSelectionChange={(sel) => setPostPicked(sel.filter(canPost))}
-        rowActionAllowed={(a, r: any) => r.status !== 'Paid' && (a !== 'approve' || !!r.c_number)}
+        actions={['edit', 'regenerate', 'delete']}
+        rowKey={(r: any) => `${r.id}|${r.status}|${r.balance}`}
+        rowActionAllowed={(_a, r: any) => r.status !== 'Paid'}
         onAction={(action, row: any) => {
           if (action === 'edit') setEditing(row)
           else if (action === 'regenerate') { if (window.confirm(`Regenerate ${row.name}'s salary from the latest trips? Arrears, advances and remarks are kept.`)) updateSalary({ id: row.id, refresh: true }) }
-          else if (action === 'approve') { if (window.confirm(`Mark ${row.name}'s salary (${row.c_number}, ${rupees(row.final_amount)}) as paid? A paid salary cannot be changed.`)) updateSalary({ id: row.id, action: 'pay' }) }
           else if (action === 'delete') deleteSalary(row)
         }}
         filterBar={
@@ -639,7 +622,7 @@ export default function SalaryGenerationPage() {
               <option value="">All periods</option>
               {genPeriods.map((p) => { const [y, m] = p.split('-').map(Number); const e = periodEnding(y, m); return <option key={p} value={p} data-hint={e.range}>{e.month}</option> })}
             </Select>
-            <GeneratedSwitch value={showDone} onChange={(v) => { setShowDone(v); setPostPicked([]) }} />
+            <Link to="/payroll/payables" className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700"><Wallet className="w-4 h-4" /> Pay in Salary Payables</Link>
           </div>
         }
         columnFilters={generatedFilters}
@@ -651,8 +634,6 @@ export default function SalaryGenerationPage() {
       />
 
       </>)}
-
-      {tab === 'Generated Vouchers' && <SalaryVouchers payType="duty" periodLabel={periodLabel} vouchers={vouchers} loading={vouchersLoading} />}
 
       {tab === 'Changed After Generation' && (<>
       <div className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-sm ${attention.length ? 'border-red-300 bg-red-50 text-red-900' : 'border-emerald-300 bg-emerald-50 text-emerald-900'}`}>

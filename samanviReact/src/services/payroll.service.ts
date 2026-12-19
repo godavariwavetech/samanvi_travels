@@ -7,14 +7,14 @@ export const payrollService = {
   getSalaryMonthly: (data: unknown) => api.post('/getsalarymonthly', data).then((r) => r.data),
   // Driver / helper changes made to a period's approved trips (trip edit history).
   getSalaryChanges: (data: unknown) => api.post('/getsalarychanges', data).then((r) => r.data),
-  // Generated salaries (S numbers): list with change alerts, generate, edit / refresh / mark paid, delete.
+  // Generated salaries (S numbers): list with change alerts, generate, edit / refresh, delete.
   getGeneratedSalaries: (data: unknown) => api.post('/getsalarygenerated', data).then((r) => r.data),
   // Staff and van drivers for a calendar month: attendance, trips per day, amount.
   getMonthlySalarySheet: (data: unknown) => api.post('/getmonthlysalarysheet', data).then((r) => r.data),
   generateSalary: (data: unknown) => api.post('/generatesalary', data).then((r) => r.data),
-  // Salary Payments > Generate: one serial number + Payment voucher for all ticked salaries.
+  // Salary Payables > Pay: one Payment voucher for the ticked salaries, each paid in full or in part.
   postSalaries: (data: unknown) => api.post('/postsalaries', data).then((r) => r.data),
-  // Generated Vouchers tab: the vouchers with their salaries; deleting one frees its salaries.
+  // Salary Approvals: the vouchers with what they paid of which salary; deleting one puts that back on the balances.
   getSalaryVouchers: (data: unknown) => api.post('/getsalaryvouchers', data).then((r) => r.data),
   deleteSalaryVoucher: (data: unknown) => api.post('/deletesalaryvoucher', data).then((r) => r.data),
   updateGeneratedSalary: (data: unknown) => api.post('/updatesalarygenerated', data).then((r) => r.data),

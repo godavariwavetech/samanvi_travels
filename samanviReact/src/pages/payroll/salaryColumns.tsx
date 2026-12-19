@@ -1,4 +1,5 @@
 import type { Column } from '@/components/shared'
+import { calendarMonth, periodEnding } from '@/lib/payPeriod'
 
 // Pieces the salary tables share.
 
@@ -26,3 +27,14 @@ export const advancesColumn = (label: string): Column => ({
   label, key: '_advances', align: 'right', filterable: true, filterOptions: choices('advances'),
   render: (_v, r: any) => Number(r.advances) ? <span className="text-red-600">−{rupees(r.advances)}</span> : <span className="text-slate-300">—</span>,
 })
+
+/** Bus Driver / Helper / Van Driver / Staff. */
+export const salaryKind = (r: any) => r.person_type === 'staff' ? 'Staff' : r.person_type === 'helper' ? 'Helper' : Number(r.is_van) === 1 || r.pay_type === 'monthly' ? 'Van Driver' : 'Bus Driver'
+
+/** "Dec 2026 (21 Nov – 20 Dec)" for a pay period, "Dec 2026 (1 – 31 Dec)" for a calendar month. */
+export const salaryPeriodLabel = (r: any) => {
+  const [y, m] = String(r.period ?? '').split('-').map(Number)
+  if (!y || !m) return String(r.period ?? '')
+  const p = r.pay_type === 'monthly' ? calendarMonth(y, m) : periodEnding(y, m)
+  return `${p.month} (${p.range})`
+}

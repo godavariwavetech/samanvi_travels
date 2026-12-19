@@ -143,8 +143,8 @@ const NAV_ITEMS: NavItem[] = [
         ],
       },
       { label: 'Salary Report',     path: '/payroll/report' },
-      { label: 'Salary Payment',    path: '/payroll/payment' },
-      { label: 'Salary Statement',  path: '/payroll/statement' },
+      { label: 'Salary Payables',   path: '/payroll/payables' },
+      { label: 'Salary Approvals',  path: '/payroll/approvals' },
     ],
   },
   {

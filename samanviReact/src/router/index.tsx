@@ -73,8 +73,8 @@ import GroupWisePage from '@/pages/accounting/GroupWisePage'
 import PayablesViewPage from '@/pages/accounting/PayablesViewPage'
 
 // Payroll
-import SalaryPaymentPage from '@/pages/payroll/SalaryPaymentPage'
-import SalaryStatementPage from '@/pages/payroll/SalaryStatementPage'
+import SalaryPayablesPage from '@/pages/payroll/SalaryPayablesPage'
+import SalaryApprovalsPage from '@/pages/payroll/SalaryApprovalsPage'
 import SalaryGenerationPage from '@/pages/payroll/SalaryGenerationPage'
 import MonthlySalaryPage from '@/pages/payroll/MonthlySalaryPage'
 import StaffAttendancePage from '@/pages/payroll/StaffAttendancePage'
@@ -200,8 +200,11 @@ export const router = createBrowserRouter([
       { path: 'accounting/payables-view', element: <PayablesViewPage /> },
 
       // Payroll
-      { path: 'payroll/payment', element: <SalaryPaymentPage /> },
-      { path: 'payroll/statement', element: <SalaryStatementPage /> },
+      { path: 'payroll/payables', element: <SalaryPayablesPage /> },
+      { path: 'payroll/approvals', element: <SalaryApprovalsPage /> },
+      // The two pages these replaced.
+      { path: 'payroll/payment', element: <Navigate to="/payroll/payables" replace /> },
+      { path: 'payroll/statement', element: <Navigate to="/payroll/approvals" replace /> },
       { path: 'payroll/generation', element: <SalaryGenerationPage /> },
       { path: 'payroll/monthly', element: <Navigate to="/payroll/monthly/staff" replace /> },
       { path: 'payroll/monthly/staff', element: <MonthlySalaryPage key="staff" group="staff" /> },

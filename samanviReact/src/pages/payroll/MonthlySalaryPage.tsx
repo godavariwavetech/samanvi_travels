@@ -7,11 +7,10 @@ import { toast } from 'sonner'
 import { GlassCard, Button, Select, Label, Input, DataTable, Badge, PageHeader, FormModal, TopNavTabs } from '@/components/shared'
 import type { Column } from '@/components/shared'
 import { payrollService } from '@/services/payroll.service'
-import { GeneratedSwitch, SalaryPostBar, canPost, voucherCell } from './SalaryPostBar'
+import { paidColumns, payFlags } from './SalaryPostBar'
 import { SalaryEditModal } from './SalaryEditModal'
 import { GroupBox } from './GroupBox'
 import { advancesColumn, arrearsColumn, extraFlags } from './salaryColumns'
-import { SalaryVouchers, useSalaryVouchers } from './SalaryVouchers'
 import { calendarMonth, recentMonths, salaryFromNote } from '@/lib/payPeriod'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
@@ -40,7 +39,7 @@ const slNo: Column = { label: 'Sl No', key: '_idx', align: 'center', render: (_v
 
 interface Inputs { arrears: string; advances: string; remarks: string }
 const blank: Inputs = { arrears: '', advances: '', remarks: '' }
-const SHEET = 'Monthly Sheet', PAYMENTS = 'Salary Payments', VOUCHERS = 'Generated Vouchers'
+const SHEET = 'Monthly Sheet', PAYMENTS = 'Moved to Payables'
 
 // Trips done against the trips the present days ask for.
 const tripsCell = (trips: unknown, target: unknown) => target === null || target === undefined ? dash : (
@@ -114,12 +113,12 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
     staleTime: 0,
   })
   const generated: any[] = useMemo(() => (genRes?.data ?? []).filter((r: any) => r.person_type === group).map((r: any) => ({
-    ...r, ...extraFlags(r), voucher_label: r.voucher_status === null || r.voucher_status === undefined ? '' : `${r.c_number} · ${['Pending approval', 'Approved', 'Rejected'][Number(r.voucher_status)] ?? ''}`, change_status: r.needs_attention ? 'Changed' : 'No change',
+    ...r, ...extraFlags(r), ...payFlags(r), change_status: r.needs_attention ? 'Changed' : 'No change',
   })), [genRes, group])
   const payments = generated.filter((r) => r.period === month)
   const generatedRef = useMemo(() => {
     const out: Record<string, string> = {}
-    generated.filter((g) => g.period === month).forEach((g) => { out[personKey(g)] = g.c_number ? `Generated ${g.c_number}` : 'In Salary Payments' })
+    generated.filter((g) => g.period === month).forEach((g) => { out[personKey(g)] = g.status === 'Paid' ? 'Paid' : g.status === 'Part Paid' ? 'Part paid' : 'In Salary Payables' })
     return out
   }, [generated, month])
 
@@ -161,15 +160,6 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
     setSalaryEdits((prev) => { const next = { ...prev }; delete next[key]; return next })
   }
 
-  const { vouchers: allVouchers, loading: vouchersLoading } = useSalaryVouchers('monthly')
-  const vouchers = allVouchers.filter((v) => (v.salaries as any[]).some((s) => s.person_type === group))
-  const [postPicked, setPostPicked] = useState<any[]>([])
-  // The ticked payments as they stand now (an edit after ticking included).
-  const [showDone, setShowDone] = useState(false)
-  const toPost = payments.filter(canPost)
-  const paymentRows = showDone ? payments.filter((r) => !canPost(r)) : toPost
-  const postRows = toPost.filter((r) => postPicked.some((p) => p.id === r.id))
-
   const lock = useRef(false)
   const { mutate: generate, isPending: generating } = useMutation({
     mutationFn: (list: any[]) => payrollService.generateSalary({
@@ -178,7 +168,7 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
     }),
     onSuccess: (res) => {
       if (res?.status !== 200) { toast.error(res?.message || 'Failed to generate salaries'); return }
-      toast.success(`${res.message}. Pick the ledgers there and press Generate.`)
+      toast.success(`${res.message}. Pay them in Pay Roll > Salary Payables.`)
       setPicked([]); setInputs({}); setTab(PAYMENTS)
       refreshAll()
     },
@@ -194,7 +184,7 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
     if (noSalary) { toast.error(`Set a monthly salary for ${noSalary.name} first`); return }
     const bad = toGenerate.find((r) => r.arrears < 0 || r.advances < 0)
     if (bad) { toast.error(`Arrears and advances cannot be negative (${bad.name})`); return }
-    if (month === months[0].key && !window.confirm(`${monthLabel(month)} is not over yet. Days not marked so far are not paid. Move to Salary Payments anyway?`)) return
+    if (month === months[0].key && !window.confirm(`${monthLabel(month)} is not over yet. Days not marked so far are not paid. Move to Salary Payables anyway?`)) return
     lock.current = true
     generate(toGenerate)
   }
@@ -319,12 +309,8 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
     arrearsColumn('Arrears / Bonus (₹)'),
     advancesColumn('Advances / Deductions (₹)'),
     { label: 'Final Amount (₹)', key: 'final_amount', align: 'right', render: (v) => <span className="font-extrabold text-emerald-600">{rupees(v)}</span> },
-    { label: 'Debit Ledger', key: 'debit_ledger_name', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
-    { label: 'Credit Ledger', key: 'credit_ledger_name', filterable: true, render: (v) => v ? String(v) : <span className="text-slate-300">—</span> },
-    { label: 'Payment Date', key: 'payment_date', filterable: true, render: (v) => v ? formatDate(String(v)) : <span className="text-slate-300">—</span> },
-    { label: 'Voucher', key: 'voucher_label', filterable: true, ownRefRender: true, render: voucherCell },
+    ...paidColumns,
     { label: 'Remarks', key: 'remarks', render: (v) => v ? <span className="text-xs text-slate-600">{String(v)}</span> : dash },
-    { label: 'Status', key: 'status', filterable: true, render: (v, r: any) => <div><Badge variant={v === 'Paid' ? 'success' : v === 'Pending' ? 'warning' : 'info'}>{String(v)}</Badge>{r.paid_at && <div className="text-[10px] text-slate-400 mt-0.5">{r.paid_by_name} · {formatDateTime(r.paid_at)}</div>}</div> },
     { label: 'Generated', key: 'generated_by_name', filterable: true, render: (v, r: any) => <div className="text-xs"><div className="font-medium text-slate-700">{String(v ?? '—')}</div><div className="text-slate-400">{formatDateTime(r.generated_at)}</div></div> },
   ]
 
@@ -344,7 +330,7 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
           <Bell className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
           <div>
             <strong>{changed.length} generated salar{changed.length === 1 ? 'y has' : 'ies have'} changed since generation</strong>
-            {' '}({Array.from(new Set(changed.map((r) => monthLabel(r.period)))).join(', ')}): attendance, trips or the monthly salary was edited. See the {PAYMENTS} tab of that month (Show: Already generated).
+            {' '}({Array.from(new Set(changed.map((r) => monthLabel(r.period)))).join(', ')}): attendance, trips or the monthly salary was edited. See the {PAYMENTS} tab of that month.
           </div>
         </div>
       )}
@@ -365,7 +351,7 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
         </p>
       </GlassCard>
 
-      <TopNavTabs tabs={[SHEET, PAYMENTS, VOUCHERS]} activeTab={tab} onChange={setTab} counts={{ [SHEET]: rows.length, [PAYMENTS]: toPost.length, [VOUCHERS]: vouchers.length }} />
+      <TopNavTabs tabs={[SHEET, PAYMENTS]} activeTab={tab} onChange={setTab} counts={{ [SHEET]: rows.length, [PAYMENTS]: payments.length }} />
 
       {tab === SHEET && (<>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
@@ -396,7 +382,7 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
             selectable rowKey={(r: any) => `${month}|${personKey(r)}|${generatedRef[personKey(r)] ?? ''}`} onSelectionChange={setPicked}
             selectionActions={
               <Button size="sm" onClick={runGenerate} disabled={generating || !toGenerate.length}>
-                <FileCheck2 className="w-4 h-4" /> {generating ? 'Moving…' : `Move to Salary Payments (${toGenerate.length})`}
+                <FileCheck2 className="w-4 h-4" /> {generating ? 'Moving…' : `Move to Salary Payables (${toGenerate.length})`}
               </Button>
             }
             columnFilters={sheetFilters} onColumnFilterChange={(k, v) => setSheetFilters((prev) => ({ ...prev, [k]: v }))}
@@ -407,25 +393,20 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
 
       {tab === PAYMENTS && (
         <DataTable
-          key={showDone ? 'done' : 'todo'}
-          tableTop={showDone ? undefined : <SalaryPostBar picked={postRows} onDone={() => { setPostPicked([]); setTab(VOUCHERS) }} />}
-          selectable={!showDone} rowKey={(r: any) => `${r.id}|${r.status}|${r.voucher_label}`} onSelectionChange={(sel) => setPostPicked(sel.filter(canPost))}
-          title={`${GROUPS[group].label}, ${showDone ? 'Generated Salaries' : 'Salaries to Generate'}: ${monthLabel(month)}`}
-          columns={payColumns} data={paymentRows} loading={genLoading}
-          actions={['edit', 'regenerate', 'approve', 'delete']} rowActionAllowed={(a, r: any) => r.status !== 'Paid' && (a !== 'approve' || !!r.c_number)}
+          rowKey={(r: any) => `${r.id}|${r.status}|${r.balance}`}
+          title={`${GROUPS[group].label}, Salaries Moved to Payables: ${monthLabel(month)}`}
+          columns={payColumns} data={payments} loading={genLoading}
+          actions={['edit', 'regenerate', 'delete']} rowActionAllowed={(_a, r: any) => r.status !== 'Paid'}
           onAction={(action, row: any) => {
             if (action === 'edit') setEditing(row)
             else if (action === 'regenerate') { if (window.confirm(`Regenerate ${row.name}'s salary from the latest attendance and trips? Arrears, advances and remarks are kept.`)) updateSalary({ id: row.id, refresh: true }) }
-            else if (action === 'approve') { if (window.confirm(`Mark ${row.name}'s salary (${row.c_number}, ${rupees(row.final_amount)}) as paid? A paid salary cannot be changed.`)) updateSalary({ id: row.id, action: 'pay' }) }
             else if (action === 'delete') deleteSalary(row)
           }}
-          filterBar={<GeneratedSwitch value={showDone} onChange={(v) => { setShowDone(v); setPostPicked([]) }} />}
+          filterBar={<Link to="/payroll/payables" className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700"><FileCheck2 className="w-4 h-4" /> Pay in Salary Payables</Link>}
           columnFilters={payFilters} onColumnFilterChange={(k, v) => setPayFilters((prev) => ({ ...prev, [k]: v }))}
           footer={totals} paginated pageSize={50} icon={<FileCheck2 className="w-5 h-5 text-blue-500" />}
         />
       )}
-
-      {tab === VOUCHERS && <SalaryVouchers payType="monthly" periodLabel={monthLabel} vouchers={vouchers} loading={vouchersLoading} />}
 
       {daysFor && <DaysModal row={daysFor} month={month} onClose={() => setDaysFor(null)} />}
 

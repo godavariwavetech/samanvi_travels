@@ -702,7 +702,7 @@ export default function VoucherApprovalsPage({ viewRef, onViewClose, onNotFound 
   const { data: searched, isLoading: loadSearch, isFetching: searchFetching, refetch: refetchSearch } = useQuery({
     queryKey: ['voucher-search', appliedFilter],
     queryFn: () => accountingService.getVoucherSearch(appliedFilter),
-    // Salary vouchers are reviewed on the salary pages (Generated Vouchers tab).
+    // Salary vouchers are reviewed on Pay Roll > Salary Approvals.
     // Opened for one reference (from a report) it must still be found.
     select: (res: any) => !viewRef && Array.isArray(res?.data) ? { ...res, data: res.data.filter((r: any) => r.source_type !== 'salary') } : res,
   })

@@ -2,49 +2,61 @@ import { useEffect, useRef, useState } from 'react'
 import { FileCheck2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Badge, Button, Select, Label, DateRangePicker, LedgerLines, emptyLedgerLine, filledLedgerLines, halfFilledLedgerLine, ledgerLinesTotal, syncAutoLedgerLines } from '@/components/shared'
-import type { LedgerLine } from '@/components/shared'
+import { Badge, Button, Label, DateRangePicker, LedgerLines, emptyLedgerLine, filledLedgerLines, halfFilledLedgerLine, ledgerLinesTotal, syncAutoLedgerLines } from '@/components/shared'
+import type { Column, LedgerLine } from '@/components/shared'
 import { accountingService } from '@/services/accounting.service'
 import { payrollService } from '@/services/payroll.service'
-import { formatAmount, todayISO } from '@/lib/utils'
+import { formatAmount, formatDate, todayISO } from '@/lib/utils'
 
-// Inside the Salary Payments table, right above its headings (Salary Generation and Monthly Salaries):
-// tick salaries, fill the Debit (Salaries) and Credit (bank or any ledger) panels - the same
-// ones as Fuel and Laundry, several ledgers a side - and press Generate. Only
-// then is one Payment voucher made for everything ticked, and its S serial number
-// shows in the Voucher column of each of them; it is reviewed on the Generated Vouchers tab.
+// Salary Payables, right above the table headings: tick salaries, type what is
+// paid now for each (the whole balance unless a smaller amount is typed), fill
+// the Debit (Salaries) and Credit (bank or any ledger) panels - the same ones as
+// Fuel and Laundry, several ledgers a side - and press Pay. One Payment voucher
+// is made for everything ticked; it is reviewed on Salary Approvals. A salary
+// paid in part stays on the list with its balance.
 
-/** A salary that can still be generated: not paid and no live voucher. */
-export const canPost = (r: any) => r.status !== 'Paid' && (r.voucher_status === null || r.voucher_status === undefined)
+/** A salary that still has something to pay. */
+export const canPost = (r: any) => Number(r.balance) > 0
 
-/** Voucher column, "S261214001 · Pending approval": filled only once Generate made the voucher. */
-export const voucherCell = (v: unknown) => {
-  const [no, state] = String(v ?? '').split(' · ')
-  if (!state) return <span className="text-slate-300">—</span>
-  return (
-    <div className="space-y-1">
-      <div className="font-mono font-bold text-blue-700">{no}</div>
-      <Badge variant={state === 'Approved' ? 'success' : state === 'Rejected' ? 'danger' : 'warning'}>{state}</Badge>
-    </div>
-  )
-}
+const dash = <span className="text-slate-300">—</span>
+const VOUCHER_STATE = ['Pending approval', 'Approved', 'Rejected']
 
-/** Salary Payments lists only what is still to be generated; this shows the
- *  generated and paid ones instead, to edit them or mark them paid. */
-export function GeneratedSwitch({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <div className="flex items-center gap-2 text-sm">
-      <span className="text-slate-500 font-medium">Show</span>
-      <Select className="h-9 w-56" value={value ? 'done' : 'todo'} onChange={(e) => onChange(e.target.value === 'done')}>
-        <option value="todo">To be generated</option>
-        <option value="done">Already generated</option>
-      </Select>
-      {value && <span className="text-xs text-slate-400">✔ = Mark Paid</span>}
-    </div>
-  )
-}
+/** Not paid / Part paid / Paid. */
+export const payStatusBadge = (r: any) => r.status === 'Paid' ? <Badge variant="success">Paid</Badge>
+  : r.status === 'Part Paid' ? <Badge variant="info">Part paid</Badge>
+  : Number(r.final_amount) > 0 ? <Badge variant="warning">Not paid</Badge> : <Badge variant="default">Nothing to pay</Badge>
 
-export function SalaryPostBar({ picked, onDone }: { picked: any[]; onDone: () => void }) {
+/** What a salary row shows about its payments; goes into each row. */
+export const payFlags = (r: any) => ({
+  paid_amount: Number(r.paid_amount) || 0,
+  balance: Number(r.balance) || 0,
+  _pay_status: r.status === 'Paid' ? 'Paid' : r.status === 'Part Paid' ? 'Part paid' : Number(r.final_amount) > 0 ? 'Not paid' : 'Nothing to pay',
+  _vouchers: ((r.payments ?? []) as any[]).map((p) => `${p.c_number} ₹${formatAmount(p.amount)} ${formatDate(String(p.payment_date ?? ''))} ${VOUCHER_STATE[Number(p.voucher_status)] ?? ''}`).join('; '),
+})
+
+/** Paid, Balance, the vouchers that paid it, and the status: for every table of moved salaries. */
+export const paidColumns: Column[] = [
+  { label: 'Paid (₹)', key: 'paid_amount', align: 'right', render: (v) => Number(v) ? <span className="font-semibold text-blue-700">₹{formatAmount(v)}</span> : dash },
+  { label: 'Balance (₹)', key: 'balance', align: 'right', render: (v) => Number(v) ? <span className="font-extrabold text-red-600">₹{formatAmount(v)}</span> : dash },
+  {
+    label: 'Payment Vouchers', key: '_vouchers', filterable: false,
+    render: (_v, r: any) => !(r.payments ?? []).length ? dash : (
+      <div className="space-y-1">
+        {(r.payments as any[]).map((p, i) => (
+          <div key={i} className="flex items-center gap-2 whitespace-nowrap text-xs">
+            <span className="font-mono font-bold text-blue-700">{p.c_number}</span>
+            <span className="font-semibold text-slate-700">₹{formatAmount(p.amount)}</span>
+            <span className="text-slate-400">{formatDate(String(p.payment_date ?? ''))}</span>
+            <Badge variant={Number(p.voucher_status) === 1 ? 'success' : Number(p.voucher_status) === 2 ? 'danger' : 'warning'}>{VOUCHER_STATE[Number(p.voucher_status)] ?? ''}</Badge>
+          </div>
+        ))}
+      </div>
+    ),
+  },
+  { label: 'Payment', key: '_pay_status', filterable: true, render: (_v, r: any) => payStatusBadge(r) },
+]
+
+export function SalaryPostBar({ picked, payOf, onDone }: { picked: any[]; payOf: (r: any) => number; onDone: () => void }) {
   const qc = useQueryClient()
   const [debits, setDebits] = useState<LedgerLine[]>([emptyLedgerLine()])
   const [credits, setCredits] = useState<LedgerLine[]>([emptyLedgerLine()])
@@ -57,7 +69,8 @@ export function SalaryPostBar({ picked, onDone }: { picked: any[]; onDone: () =>
   const salaries = ledgers.find((l) => /expense/i.test(String(l.staticname ?? '')) && /^salar(y|ies)( account| a\/c)?$/i.test(String(l.temple_name ?? '').trim()))
 
   const ready = picked.filter(canPost)
-  const total = ready.reduce((s, r) => s + (Number(r.final_amount) || 0), 0)
+  const total = Math.round(ready.reduce((s, r) => s + (payOf(r) || 0), 0) * 100) / 100
+  const due = ready.reduce((s, r) => s + (Number(r.balance) || 0), 0)
   // Debit starts on the Salaries ledger; amounts not typed by hand follow the ticks.
   const salariesId = salaries?.id
   useEffect(() => {
@@ -75,11 +88,12 @@ export function SalaryPostBar({ picked, onDone }: { picked: any[]; onDone: () =>
   const lock = useRef(false)
   const toLines = (rows: LedgerLine[]) => filledLedgerLines(rows).map((r) => ({ ledger_id: r.ledger!.id, amount: Number(r.amount) }))
   const { mutate, isPending } = useMutation({
-    mutationFn: () => payrollService.postSalaries({ ids: ready.map((r) => r.id), debit: toLines(debits), credit: toLines(credits), payment_date: date }),
+    mutationFn: () => payrollService.postSalaries({ payments: ready.map((r) => ({ id: r.id, amount: payOf(r) })), debit: toLines(debits), credit: toLines(credits), payment_date: date }),
     onSuccess: (res) => {
-      if (res?.status !== 200) { toast.error(res?.message || 'Failed to generate'); return }
-      toast.success(`${res.message}. Approve it here in Generated Vouchers.`)
+      if (res?.status !== 200) { toast.error(res?.message || 'Failed to save the payment'); return }
+      toast.success(`${String(res.message).replace('Rs ', '₹')}. Approve it in Pay Roll > Salary Approvals.`)
       qc.invalidateQueries({ queryKey: ['salary-generated'] })
+      qc.invalidateQueries({ queryKey: ['salary-report-all'] })
       setDebits([salaries ? { ledger: salaries, amount: '', auto: true } : emptyLedgerLine()])
       setCredits([emptyLedgerLine()])
       onDone()
@@ -89,13 +103,15 @@ export function SalaryPostBar({ picked, onDone }: { picked: any[]; onDone: () =>
   })
   const run = () => {
     if (lock.current || isPending) return
-    if (!ready.length) { toast.error('Tick the salaries to generate'); return }
+    if (!ready.length) { toast.error('Tick the salaries to pay'); return }
+    const none = ready.find((r) => !(payOf(r) > 0))
+    if (none) { toast.error(`Enter the amount to pay for ${none.name}, or untick it`); return }
+    const over = ready.find((r) => payOf(r) > Number(r.balance) + 0.005)
+    if (over) { toast.error(`${over.name}: only ₹${formatAmount(over.balance)} is left to pay`); return }
     if (!filledLedgerLines(debits).length) { toast.error('Pick the Debit ledger'); return }
     if (!filledLedgerLines(credits).length) { toast.error('Pick the Credit ledger'); return }
-    const zero = ready.find((r) => !(Number(r.final_amount) > 0))
-    if (zero) { toast.error(`${zero.name} has nothing to pay. Untick or edit that salary.`); return }
     if (halfFilledLedgerLine(debits) || halfFilledLedgerLine(credits)) { toast.error('Every Debit / Credit row needs a ledger and an amount'); return }
-    if (!balanced) { toast.error(`Debit and Credit must both equal the ticked salaries (₹${formatAmount(total)})`); return }
+    if (!balanced) { toast.error(`Debit and Credit must both equal the amount being paid (₹${formatAmount(total)})`); return }
     lock.current = true
     mutate()
   }
@@ -109,18 +125,19 @@ export function SalaryPostBar({ picked, onDone }: { picked: any[]; onDone: () =>
         </div>
         {ready.length > 0 && (
           <div className={`flex flex-wrap gap-5 text-sm rounded-xl px-4 py-2.5 border ${balanced ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'}`}>
-            <span>Ticked Salaries: <b>₹{formatAmount(total)}</b></span>
+            <span>Paying Now: <b>₹{formatAmount(total)}</b></span>
+            {!same(total, due) && <span>Stays Due: <b>₹{formatAmount(due - total)}</b></span>}
             <span>Debit: <b>₹{formatAmount(debitSum)}</b></span>
             <span>Credit: <b>₹{formatAmount(creditSum)}</b></span>
             <span className={balanced ? 'text-emerald-700 font-bold' : 'text-red-700 font-bold'}>{balanced ? '✓ Balanced' : 'Not balanced'}</span>
           </div>
         )}
         <Button onClick={run} disabled={isPending || !ready.length}>
-          <FileCheck2 className="w-4 h-4" /> {isPending ? 'Generating…' : `Generate (${ready.length})`}
+          <FileCheck2 className="w-4 h-4" /> {isPending ? 'Saving…' : `Pay (${ready.length})`}
         </Button>
       </div>
       <p className="text-xs text-slate-500 mb-3">
-        Tick the salaries below, fill the Debit and Credit accounts (Add Row to use more than one) and press Generate. All ticked salaries go into one Payment voucher, and its serial number then shows in their Voucher column. View and approve it on the Generated Vouchers tab.
+        Tick the salaries below. Each one is paid in full unless you type a smaller amount in its <b>Pay Now</b> box; the rest stays here as its balance. Fill the Debit and Credit accounts (Add Row to use more than one) and press Pay. Everything ticked goes into one Payment voucher, approved on Salary Approvals.
       </p>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <LedgerLines side="debit" rows={debits} ledgers={ledgers} otherRows={credits} remaining={total - debitSum} onChange={setDebits} onReload={() => refetch()} reloading={isFetching} />

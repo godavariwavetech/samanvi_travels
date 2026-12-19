@@ -10,8 +10,7 @@ const money = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ?
 const rupees = (v: unknown) => `₹${Number(v ?? 0).toLocaleString('en-IN')}`
 
 /** Why a generated salary can no longer be changed, or '' while it can. The server refuses the same rows. */
-export const salaryLock = (r: any) => r.status === 'Paid' ? 'Already paid, so it cannot be changed'
-  : r.voucher_status !== null && r.voucher_status !== undefined && Number(r.voucher_status) === 1 ? `Voucher ${r.c_number} is approved. Reopen it in Generated Vouchers first` : ''
+export const salaryLock = (r: any) => r.status === 'Paid' ? 'Already paid, so it cannot be changed' : ''
 
 export function SalaryEditModal({ row, details, saving, onSave, onClose }: {
   row: any
@@ -23,7 +22,9 @@ export function SalaryEditModal({ row, details, saving, onSave, onClose }: {
   const [form, setForm] = useState({ arrears: String(Number(row.arrears) || ''), advances: String(Number(row.advances) || ''), remarks: String(row.remarks ?? '') })
   const editReason = useEditReason(true)
   const arrears = money(form.arrears), advances = money(form.advances)
-  const invalid = arrears < 0 || advances < 0
+  const paid = Number(row.paid_amount) || 0
+  const below = money(Number(row.duty_amount) + arrears - advances) < paid
+  const invalid = arrears < 0 || advances < 0 || below
   const save = () => {
     if (saving || invalid || !editReason.check()) return
     onSave({ id: row.id, arrears, advances, remarks: form.remarks, reason: editReason.reason })
@@ -50,8 +51,8 @@ export function SalaryEditModal({ row, details, saving, onSave, onClose }: {
             <Input value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} placeholder="Remarks" />
           </div>
         </div>
-        {invalid && <p className="mt-2 text-xs text-red-500">Arrears and advances cannot be negative</p>}
-        <div className="mt-4 text-right text-sm">Final Amount: <span className="text-lg font-extrabold text-emerald-600">{rupees(money(Number(row.duty_amount) + arrears - advances))}</span></div>
+        {invalid && <p className="mt-2 text-xs text-red-500">{below ? `${rupees(paid)} is already paid, so the final amount cannot go below that` : 'Arrears and advances cannot be negative'}</p>}
+        <div className="mt-4 text-right text-sm">Final Amount: <span className="text-lg font-extrabold text-emerald-600">{rupees(money(Number(row.duty_amount) + arrears - advances))}</span>{paid > 0 && <span className="ml-3 text-slate-500">Already paid: <b>{rupees(paid)}</b></span>}</div>
         <div className="mt-3">{editReason.field}</div>
         <div className="flex justify-center gap-3 pt-4">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
