@@ -13,7 +13,7 @@ import { PayablesView } from './PayablesViewPage'
 export function PayablesPopup({ ledger, editVoucher, compact, onClose }: {
   ledger: { id: number; name: string }
   editVoucher?: any
-  /** Only the dates, the table and the voucher entry: no edit banner, history or Already Paid list. */
+  /** Only the dates and the table: no edit banner, history, voucher entry or Already Paid list. */
   compact?: boolean
   onClose: () => void
 }) {

@@ -945,8 +945,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
   // Leaving: back to the report underneath when opened as a popup, otherwise
   // this is its own tab and closes it.
   const leave = () => { if (onClose) onClose(); else window.close() }
-  // Opened from a trip's paying voucher: only the dates, the table and the
-  // voucher entry are shown.
+  // Opened from a trip's paying voucher: only the dates and the table are shown.
   const compact = !!ledgerData?.compact
 
   // Set when arriving via "Edit in Payables" from an existing voucher in
@@ -2212,8 +2211,8 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
             </div>
           )}
 
-          {/* Voucher Entry Form */}
-          {rows.length > 0 && (
+          {/* Voucher Entry Form: not shown when opened from a trip's paying voucher */}
+          {rows.length > 0 && !compact && (
             <GlassCard className="p-6 space-y-6" colorBar="bg-gradient-to-r from-emerald-500 to-teal-500">
               <h3 className="text-base font-bold text-slate-800">Voucher Entry</h3>
 
