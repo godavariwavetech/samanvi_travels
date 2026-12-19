@@ -1,4 +1,5 @@
 import { usePermissions } from '@/lib/usePermissions'
+import { amountInWords } from '@/lib/amountWords'
 import { useCanReviseApproved } from '@/lib/approvedEditors'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'motion/react'
@@ -191,7 +192,7 @@ export function FuelForm({ form, setForm, buses, ledgers }: {
             <span>Total Credit: <b>₹{formatAmount(creditSum)}</b></span>
             <span>Bill: <b>₹{formatAmount(bill)}</b></span>
             <span className={balanced ? 'text-emerald-700 font-bold' : 'text-red-700 font-bold'}>
-              {balanced ? '✓ Balanced' : `Diff ₹${formatAmount(Math.abs(debitSum - creditSum))}`}
+              {balanced ? <>✓ Balanced <span data-amount-words className="ml-2 text-xs font-medium">{amountInWords(debitSum)}</span></> : `Diff ₹${formatAmount(Math.abs(debitSum - creditSum))}`}
             </span>
           </div>
         </div>

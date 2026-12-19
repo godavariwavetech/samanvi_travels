@@ -1,4 +1,5 @@
 ﻿import { useState, useRef, useEffect } from 'react'
+import { amountInWords } from '@/lib/amountWords'
 import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'motion/react'
 import { CreditCard, Save, ChevronDown, Search, Plus, Trash2, X, CopyCheck, Pencil, Check, RefreshCw, History } from 'lucide-react'
@@ -1072,7 +1073,7 @@ export default function VoucherEntryPage() {
         {effectiveBalanced && (
           <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-xl text-sm text-green-700 font-bold flex items-center justify-between">
             <span>✓ Balanced</span>
-            <span>₹{effectiveDr.toLocaleString('en-IN')}</span>
+            <span className="text-right">₹{effectiveDr.toLocaleString('en-IN')}<span data-amount-words className="block text-xs font-medium text-green-700/80">{amountInWords(effectiveDr)}</span></span>
           </div>
         )}
 

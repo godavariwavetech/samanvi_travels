@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { amountInWords } from '@/lib/amountWords'
 import { FileCheck2 } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -129,7 +130,7 @@ export function SalaryPostBar({ picked, payOf, onDone }: { picked: any[]; payOf:
             {!same(total, due) && <span>Stays Due: <b>₹{formatAmount(due - total)}</b></span>}
             <span>Debit: <b>₹{formatAmount(debitSum)}</b></span>
             <span>Credit: <b>₹{formatAmount(creditSum)}</b></span>
-            <span className={balanced ? 'text-emerald-700 font-bold' : 'text-red-700 font-bold'}>{balanced ? '✓ Balanced' : 'Not balanced'}</span>
+            <span className={balanced ? 'text-emerald-700 font-bold' : 'text-red-700 font-bold'}>{balanced ? <>✓ Balanced <span data-amount-words className="ml-2 text-xs font-medium">{amountInWords(total)}</span></> : 'Not balanced'}</span>
           </div>
         )}
         <Button onClick={run} disabled={isPending || !ready.length}>

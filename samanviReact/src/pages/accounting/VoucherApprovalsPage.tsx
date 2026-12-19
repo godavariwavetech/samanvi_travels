@@ -1,4 +1,5 @@
 import { usePermissions } from '@/lib/usePermissions'
+import { amountInWords } from '@/lib/amountWords'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import { createPortal } from 'react-dom'
@@ -1912,7 +1913,7 @@ export default function VoucherApprovalsPage({ viewRef, onViewClose, onNotFound 
                     {editEffectiveBalanced && (
                       <div className="p-3 bg-green-50 border border-green-200 rounded-xl text-sm text-green-700 font-bold flex items-center justify-between">
                         <span>Balanced</span>
-                        <span>{editEffectiveDr.toLocaleString('en-IN')}</span>
+                        <span className="text-right">{editEffectiveDr.toLocaleString('en-IN')}<span data-amount-words className="block text-xs font-medium text-green-700/80">{amountInWords(editEffectiveDr)}</span></span>
                       </div>
                     )}
 
