@@ -342,6 +342,24 @@ export default function AdminApprovalsPage() {
       </GlassCard>
 
       {/* Table */}
+      {/* How many of the approved trips shown were paid in Payables; a click filters the list. */}
+      {tab === 'approved' && rows.length > 0 && (() => {
+        const paid = rows.filter((r: any) => r._paid === 'Paid').length
+        const now = colFilters._paid ?? []
+        const pick = (v: string) => setColFilters((f) => ({ ...f, _paid: now.length === 1 && now[0] === v ? [] : [v] }))
+        const chip = (v: string, n: number, on: string, off: string) => (
+          <button type="button" data-paid-chip={v} onClick={() => pick(v)}
+            className={`rounded-full border px-3 py-1 text-xs font-bold transition-colors ${now.length === 1 && now[0] === v ? on : off}`}>{v === 'Paid' ? 'Paid in Payables' : 'Not paid yet'}: {n}</button>
+        )
+        return (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+            <span className="font-semibold">Payables, for the dates shown:</span>
+            {chip('Paid', paid, 'bg-emerald-600 text-white border-emerald-600', 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100')}
+            {chip('Not paid', rows.length - paid, 'bg-amber-500 text-white border-amber-500', 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100')}
+            <span>Click one to list only those trips. The newest trips are usually not paid yet; choose an earlier date range to see older ones.</span>
+          </div>
+        )
+      })()}
       <DataTable
         title={`${vehicle} ` + (tab === 'To Authorize' ? `Trips To Authorize (${filtered.length})` : tab === 'Authorized' ? `Authorized Trips (${filtered.length})` : tab === 'pending' ? `Trips Awaiting Approval (${filtered.length})` : tab === 'approved' ? `Approved Trips (${filtered.length})` : `Rejected Trips (${filtered.length})`)}
         columns={buildCols()}
