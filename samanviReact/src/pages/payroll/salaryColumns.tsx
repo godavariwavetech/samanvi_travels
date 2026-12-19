@@ -35,6 +35,7 @@ export const salaryKind = (r: any) => r.person_type === 'staff' ? 'Staff' : r.pe
 export const salaryPeriodLabel = (r: any) => {
   const [y, m] = String(r.period ?? '').split('-').map(Number)
   if (!y || !m) return String(r.period ?? '')
-  const p = r.pay_type === 'monthly' ? calendarMonth(y, m) : periodEnding(y, m)
+  // Van drivers are paid monthly on the 21st-to-20th period; each row carries its own dates.
+  const p = r.pay_type === 'monthly' && String(r.fromdate ?? '').slice(8, 10) !== '21' ? calendarMonth(y, m) : periodEnding(y, m)
   return `${p.month} (${p.range})`
 }

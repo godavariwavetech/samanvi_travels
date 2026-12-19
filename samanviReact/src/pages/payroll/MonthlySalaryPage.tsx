@@ -11,12 +11,13 @@ import { paidColumns, payFlags } from './SalaryPostBar'
 import { SalaryEditModal } from './SalaryEditModal'
 import { GroupBox } from './GroupBox'
 import { advancesColumn, arrearsColumn, extraFlags } from './salaryColumns'
-import { calendarMonth, recentMonths, salaryFromNote } from '@/lib/payPeriod'
+import { calendarMonth, periodEnding, recentMonths, recentPeriods, salaryFromNote } from '@/lib/payPeriod'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
 // Pay Roll > Monthly Salaries > Staff and > Van Drivers: one page each, with its
 // own columns (trips only matter for van drivers). Both are paid a monthly
-// salary on attendance by calendar month - unlike bus drivers and helpers, who
+// salary on attendance (staff by calendar month, van drivers by the 21st-to-20th
+// pay period) - unlike bus drivers and helpers, who
 // are paid per duty on Salary Generation. The server works every figure out
 // (models/monthlySalaryModel.js): a van driver's present day is a full day only
 // with the day's trips done (Duty Rates, 4 by default); fewer pay that share.
@@ -33,7 +34,8 @@ const GROUPS = {
 const staffIdOf = (r: any) => (r.person_type === 'driver' ? 'd' : '') + String(r.person_id)
 const sumOf = (rows: any[], key: string) => rows.reduce((s, r) => s + (Number(r[key]) || 0), 0)
 const dash = <span className="text-slate-300">—</span>
-const monthLabel = (key: string) => { const [y, m] = key.split('-').map(Number); return y && m ? calendarMonth(y, m).label : key }
+// Staff: the calendar month. Van drivers: the pay period ending in it, 21st to 20th.
+const monthLabel = (van: boolean, key: string) => { const [y, m] = key.split('-').map(Number); return y && m ? (van ? periodEnding(y, m) : calendarMonth(y, m)).label : key }
 const count = (cls: string) => (v: unknown) => Number(v) ? <span className={`font-bold ${cls}`}>{String(v)}</span> : <span className="text-slate-400">0</span>
 const slNo: Column = { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> }
 
@@ -68,7 +70,7 @@ function DaysModal({ row, month, onClose }: { row: any; month: string; onClose: 
       <GlassCard className="p-6">
         <div className="flex justify-between items-start mb-4 gap-4">
           <div>
-            <h2 className="text-lg font-bold text-slate-800">{row.name}: {monthLabel(month)}</h2>
+            <h2 className="text-lg font-bold text-slate-800">{row.name}: {monthLabel(van, month)}</h2>
             <p className="text-sm text-slate-500">
               {!van && `Present ${row.present_days}, Leaves ${row.absent_days}, `}Not marked {row.not_marked} · Paid days {row.paid_days} of {row.days_in_month}
               {van && (row.monthly_target_trips
@@ -89,7 +91,7 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
   const van = group === 'driver'
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const months = useMemo(recentMonths, [])
+  const months = useMemo(van ? recentPeriods : recentMonths, [van])
   // Switching between Staff and Van Drivers keeps the month.
   const cameWith = useLocation().state?.month
   const [month, setMonth] = useState<string>(months.some((m) => m.key === cameWith) ? cameWith : months[0].key)
@@ -184,7 +186,7 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
     if (noSalary) { toast.error(`Set a monthly salary for ${noSalary.name} first`); return }
     const bad = toGenerate.find((r) => r.arrears < 0 || r.advances < 0)
     if (bad) { toast.error(`Arrears and advances cannot be negative (${bad.name})`); return }
-    if (month === months[0].key && !window.confirm(`${monthLabel(month)} is not over yet. Days not marked so far are not paid. Move to Salary Payables anyway?`)) return
+    if (month === months[0].key && !window.confirm(`${monthLabel(van, month)} is not over yet. Days not marked so far are not paid. Move to Salary Payables anyway?`)) return
     lock.current = true
     generate(toGenerate)
   }
@@ -323,14 +325,14 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-      <PageHeader title={`Monthly Salaries: ${GROUPS[group].label}`} subtitle={van ? 'Van drivers (VD), paid by calendar month on attendance and trips' : 'Staff, paid by calendar month on attendance'} />
+      <PageHeader title={`Monthly Salaries: ${GROUPS[group].label}`} subtitle={van ? 'Van drivers (VD), paid for the pay period (21st to 20th of next month) on attendance and trips' : 'Staff, paid by calendar month on attendance'} />
 
       {changed.length > 0 && (
         <div className="flex items-start gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
           <Bell className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
           <div>
             <strong>{changed.length} generated salar{changed.length === 1 ? 'y has' : 'ies have'} changed since generation</strong>
-            {' '}({Array.from(new Set(changed.map((r) => monthLabel(r.period)))).join(', ')}): attendance, trips or the monthly salary was edited. See the {PAYMENTS} tab of that month.
+            {' '}({Array.from(new Set(changed.map((r) => monthLabel(van, r.period)))).join(', ')}): attendance, trips or the monthly salary was edited. See the {PAYMENTS} tab of that month.
           </div>
         </div>
       )}
@@ -338,14 +340,16 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
       <GlassCard className="p-6" colorBar="bg-gradient-to-r from-emerald-400 to-teal-500">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div>
-            <Label>Month <span className="text-red-500">*</span></Label>
+            <Label>{van ? 'Pay Period' : 'Month'} <span className="text-red-500">*</span></Label>
             <Select value={month} onChange={(e) => { setMonth(e.target.value); setInputs({}); setPicked([]); setSheetFilters({}); setPayFilters({}) }}>
-              {months.map((m, i) => <option key={m.key} value={m.key}>{m.label}{i === 0 ? ' (current)' : ''}</option>)}
+              {months.map((m, i) => van
+                ? <option key={m.key} value={m.key} data-hint={`${m.range}${i === 0 ? ' · current' : ''}`}>{m.month}</option>
+                : <option key={m.key} value={m.key}>{m.label}{i === 0 ? ' (current)' : ''}</option>)}
             </Select>
           </div>
         </div>
         <p className="text-xs text-slate-500 mt-4">
-          Salary Earned = Monthly Salary ÷ {daysInMonth || 'days in the month'}{daysInMonth ? ' days' : ''} × Paid Days. Days come from <Link to="/payroll/attendance" className="text-blue-600 underline">Staff Attendance</Link>; leaves and days not marked are not paid.
+          Salary Earned = Monthly Salary ÷ {daysInMonth || (van ? 'days in the pay period' : 'days in the month')}{daysInMonth ? ' days' : ''} × Paid Days.{van && ' The pay period runs from the 21st to the 20th, the same as bus drivers.'} Days come from <Link to="/payroll/attendance" className="text-blue-600 underline">Staff Attendance</Link>; leaves and days not marked are not paid.
           {van && <>{' '}A van driver needs <strong>{perDay} approved trips</strong> for a full day; with fewer, that share of the day is paid. Change the number in <Link to="/mainmasters/duty-rates" className="text-blue-600 underline">Duty Rates</Link>.</>}
           {' '}Click a name to see the month day by day.
         </p>
@@ -377,7 +381,7 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
         )}
         {sheetRes && sheetRes.status !== 200 ? <GlassCard className="p-10 text-center text-red-600">{sheetRes.message || 'Could not load the sheet'}</GlassCard> : (
           <DataTable
-            title={`${GROUPS[group].label} Sheet: ${monthLabel(month)}`}
+            title={`${GROUPS[group].label} Sheet: ${monthLabel(van, month)}`}
             columns={sheetColumns} data={rows} loading={isLoading} actions={[]}
             selectable rowKey={(r: any) => `${month}|${personKey(r)}|${generatedRef[personKey(r)] ?? ''}`} onSelectionChange={setPicked}
             selectionActions={
@@ -394,7 +398,7 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
       {tab === PAYMENTS && (
         <DataTable
           rowKey={(r: any) => `${r.id}|${r.status}|${r.balance}`}
-          title={`${GROUPS[group].label}, Salaries Moved to Payables: ${monthLabel(month)}`}
+          title={`${GROUPS[group].label}, Salaries Moved to Payables: ${monthLabel(van, month)}`}
           columns={payColumns} data={payments} loading={genLoading}
           actions={['edit', 'regenerate', 'delete']} rowActionAllowed={(_a, r: any) => r.status !== 'Paid'}
           onAction={(action, row: any) => {
@@ -412,7 +416,7 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
 
       {editing && (
         <SalaryEditModal key={editing.id} row={editing} saving={updating} onSave={updateSalary} onClose={() => setEditing(null)}
-          details={<><strong>{editing.name}</strong> · {GROUPS[group].label} · {monthLabel(editing.period)} · Salary Earned <strong>{rupees(editing.duty_amount)}</strong></>} />
+          details={<><strong>{editing.name}</strong> · {GROUPS[group].label} · {monthLabel(van, editing.period)} · Salary Earned <strong>{rupees(editing.duty_amount)}</strong></>} />
       )}
     </motion.div>
   )

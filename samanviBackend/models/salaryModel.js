@@ -241,6 +241,8 @@ var amountsOf = function (live, arrears, advances) {
     absent_days: monthly ? Number(live.absent_days) || 0 : null,
     monthly_salary: monthly ? money(live.monthly_salary) : null, paid_days: monthly ? live.paid_days : null, target_trips: monthly ? live.target_trips : null,
     rate: live ? money(live.rate) : 0, duty_amount: dutyAmount,
+    // Paid monthly: the row's own dates (a van driver's pay period, a staff member's calendar month).
+    fromdate: monthly && live.fromdate || null, todate: monthly && live.todate || null,
     final_amount: money(dutyAmount + money(arrears) - money(advances)),
   };
 };
@@ -302,6 +304,8 @@ exports.listMdl = function (data, callback) {
         var countsChanged = liveDuties !== Number(r.duties) || liveHalts !== Number(r.halts) || liveAmount !== money(r.duty_amount);
         var liveTrips = lv ? Number(lv.trips) || 0 : 0;
         if (r.pay_type === 'monthly' && liveTrips !== Number(r.trips)) countsChanged = true;
+        // Paid for other dates (van drivers were on the calendar month before the 21st-to-20th period): nothing to redo.
+        if (r.status === 'Paid' && lv && lv.fromdate && String(r.fromdate).slice(0, 10) !== lv.fromdate) countsChanged = false;
         return Object.assign({}, r, {
           live_trips: liveTrips,
           live_present: lv && r.pay_type === 'monthly' ? Number(lv.present_days) || 0 : null,
@@ -564,7 +568,7 @@ exports.generateMdl = function (auth, data, callback) {
                 var values = picked.map(function (r) {
                   var lv = map[r.person_type + '|' + r.person_id];
                   var a = amountsOf(lv, r.arrears, r.advances);
-                  return ['', period, dates.fromdate, dates.todate, lv.person_type, Number(lv.person_id), lv.name, lv.dl_name, lv.id_number,
+                  return ['', period, a.fromdate || dates.fromdate, a.todate || dates.todate, lv.person_type, Number(lv.person_id), lv.name, lv.dl_name, lv.id_number,
                     lv.person_type === 'driver' && lv.is_van ? 1 : 0, a.trips, a.duties, a.halts, a.rate, a.duty_amount, money(r.arrears), money(r.advances), a.final_amount,
                     String(r.remarks || '').slice(0, 2000), 'Pending', user.id, user.name, a.present_days, a.absent_days, lv.designation || null, payType, a.monthly_salary, a.paid_days, a.target_trips];
                 });
@@ -611,8 +615,8 @@ exports.updateMdl = function (auth, data, callback) {
         var finalAmount = money(money(a.duty_amount) + money(arrears) - money(advances));
         if (finalAmount < row.paid_amount) return callback(null, { status: 400, message: (row.name || 'This salary') + ' was already paid ' + row.paid_amount.toFixed(2) + ' (' + row.c_number + '), so the final amount cannot go below that. It would be ' + finalAmount.toFixed(2) + '.' });
         var sql = 'UPDATE salary_generated SET trips = ?, duties = ?, halts = ?, present_days = ?, absent_days = ?, monthly_salary = ?, paid_days = ?, target_trips = ?, rate = ?, duty_amount = ?, arrears = ?, advances = ?, final_amount = ?, remarks = ?, updated_by_name = ?, updated_at = NOW(), edit_reason = COALESCE(?, edit_reason)' +
-          (counts ? ', refreshed_at = NOW()' : '') + ' WHERE id = ? AND d_in = 0';
-        var params = [a.trips, a.duties, a.halts, a.present_days, a.absent_days, a.monthly_salary, a.paid_days, a.target_trips, a.rate, a.duty_amount, arrears, advances, finalAmount, remarks, user.name, data.reason ? String(data.reason).slice(0, 2000) : null, id];
+          (counts ? ', refreshed_at = NOW()' : '') + (counts && counts.fromdate ? ', fromdate = ?, todate = ?' : '') + ' WHERE id = ? AND d_in = 0';
+        var params = [a.trips, a.duties, a.halts, a.present_days, a.absent_days, a.monthly_salary, a.paid_days, a.target_trips, a.rate, a.duty_amount, arrears, advances, finalAmount, remarks, user.name, data.reason ? String(data.reason).slice(0, 2000) : null].concat(counts && counts.fromdate ? [counts.fromdate, counts.todate] : [], [id]);
         sqldb.query(sql, params, function (sErr) {
           if (sErr) return callback(sErr);
           callback(null, { status: 200, message: (row.name || 'This salary') + "'s salary" + (counts ? (row.pay_type === 'monthly' ? ' refreshed with the latest attendance and trips' : ' refreshed with the latest trips') : ' updated') });

@@ -42,12 +42,12 @@ const money = (v: unknown) => Math.round((Number(v) || 0) * 100) / 100
 const rupees = (v: unknown) => `₹${money(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const monthName = (key: string) => { const [y, m] = key.split('-').map(Number); return `${MONTHS[m - 1]} ${y}` }
 // "Dec 2026 period (21 Nov – 20 Dec 2026)" or "Dec 2026 (calendar month)".
-const periodLabel = (r: any) => r.pay_type === 'monthly' ? `${monthName(r.period)} (month)` : `${monthName(r.period)} period`
-// The dates a month stands for: the pay period, and the calendar month of those paid monthly.
+const periodLabel = (r: any) => r.pay_type === 'monthly' && String(r.fromdate ?? '').slice(8, 10) !== '21' ? `${monthName(r.period)} (month)` : `${monthName(r.period)} period`
+// The dates a month stands for: the pay period, and the calendar month for staff.
 const monthHint = (key: string, kind: '' | Kind) => {
   const [y, m] = key.split('-').map(Number)
   const duty = periodEnding(y, m).range, month = calendarMonth(y, m).range
-  return kind === 'Staff' || kind === 'Van Driver' ? month : kind ? duty : `${duty} (staff, VD: ${month})`
+  return kind === 'Staff' ? month : kind ? duty : `${duty} (staff: ${month})`
 }
 const sum = (rows: any[], k: string) => money(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0))
 

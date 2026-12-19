@@ -256,7 +256,9 @@ exports.saveBulkMdl = function (auth, data, callback) {
 };
 
 // People with days = { 'YYYY-MM-DD': 'Present' | 'Absent' }.
-function registerRows(from, to, callback) {
+// rateMonth: the month whose salary applies, when it is not the one the range starts in
+// (a 21st-to-20th pay period is named after the month it ends in).
+function registerRows(from, to, callback, rateMonth) {
   listPeople(function (err, people) {
     if (err) return callback(err);
     sqldb.query("SELECT person_type, staff_id, DATE_FORMAT(att_date, '%Y-%m-%d') AS d, status FROM staff_attendance WHERE att_date BETWEEN ? AND ?", [from, to], function (aErr, marks) {
@@ -264,7 +266,7 @@ function registerRows(from, to, callback) {
       var by = {};
       (marks || []).forEach(function (m) { var k = m.person_type + '|' + m.staff_id; (by[k] = by[k] || {})[m.d] = m.status; });
       // The salary for the month the range starts in.
-      var month = String(from).slice(0, 7);
+      var month = rateMonth || String(from).slice(0, 7);
       sqldb.query(`SELECT r.person_type, r.person_id, r.amount, r.from_month FROM monthly_salary_rates r
         WHERE r.from_month = (SELECT MAX(r2.from_month) FROM monthly_salary_rates r2
           WHERE r2.person_type = r.person_type AND r2.person_id = r.person_id AND r2.from_month <= ?)`, [month], function (sErr, rates) {

@@ -1,7 +1,9 @@
 // Monthly salaries (Pay Roll > Monthly Salaries): staff and van drivers.
 //
-// They are paid a monthly salary on attendance, by calendar month, not per duty
-// like bus drivers and helpers (Salary Generation).
+// They are paid a monthly salary on attendance, not per duty like bus drivers
+// and helpers (Salary Generation). Staff are paid by calendar month; van
+// drivers by the same pay period as bus drivers, the 21st to the 20th, named
+// after the month it ends in ('2026-12' = 21 Nov .. 20 Dec 2026).
 //   Staff:       Amount = Monthly Salary / days in the month x Present days.
 //   Van drivers: the same, but a Present day is a full day only when the driver
 //                did the trips a day asks for (van_trips_per_day, 4 unless
@@ -25,6 +27,13 @@ function monthDates(month) {
   return { fromdate: m.format('YYYY-MM-DD'), todate: m.clone().endOf('month').format('YYYY-MM-DD'), days: m.daysInMonth() };
 }
 exports.monthDates = monthDates;
+// Van drivers: '2026-12' = 21 Nov 2026 .. 20 Dec 2026.
+function periodDates(month) {
+  if (!monthDates(month)) return null;
+  var end = moment(month + '-20', 'YYYY-MM-DD', true), start = end.clone().subtract(1, 'month').date(21);
+  return { fromdate: start.format('YYYY-MM-DD'), todate: end.format('YYYY-MM-DD'), days: end.diff(start, 'days') + 1 };
+}
+exports.periodDates = periodDates;
 
 // The pay of one person. days: { date: 'Present' | 'Absent' }; trips:
 // { date: { trips, halts, pending } } (van drivers only); perDay: trips a full day needs.
@@ -95,30 +104,37 @@ function vanTrips(ids, dates, callback) {
   });
 }
 
-// One row per active staff member / van driver for a calendar month.
+// One row per active staff member / van driver: staff for the calendar month,
+// van drivers for the pay period (21st to 20th) that ends in it.
 exports.sheetRows = function (month, callback) {
-  var dates = monthDates(month);
-  if (!dates) return callback(new Error('Pick a month'));
-  attendance.registerRows(dates.fromdate, dates.todate, function (err, people) {
+  var cal = monthDates(month), per = periodDates(month);
+  if (!cal) return callback(new Error('Pick a month'));
+  var isVan = function (p) { return p.person_type === 'driver'; };
+  attendance.registerRows(cal.fromdate, cal.todate, function (err, monthPeople) {
     if (err) return callback(err);
-    require('./mainModel').readDutyRates(function (rErr, rates) {
-      if (rErr) return callback(rErr);
-      var perDay = Math.max(1, Number(rates.van_trips_per_day) || 4);
-      var ids = people.filter(function (p) { return p.person_type === 'driver'; }).map(function (p) { return p.person_id; });
-      vanTrips(ids, dates, function (tErr, trips) {
-        if (tErr) return callback(tErr);
-        callback(null, people.map(function (p) {
-          // A van driver's own trips a day (Masters > Staff) before the Duty Rates default.
-          var need = p.person_type === 'driver' && Number(p.trips_per_day) > 0 ? Number(p.trips_per_day) : perDay;
-          var pay = payFor(p, dates.days, p.days, p.person_type === 'driver' ? trips[String(p.person_id)] : null, need);
-          return Object.assign({
-            person_type: p.person_type, person_id: p.person_id, id_number: p.id_number || '', name: p.name || '', dl_name: p.dl_name || '',
-            designation: p.designation || '', is_van: p.person_type === 'driver', monthly_salary: Number(p.monthly_salary) || 0, salary_from: p.salary_from || '',
-            days_in_month: dates.days, trips_per_day: need,
-          }, pay, { rate: pay.per_day, totalduties: pay.present_days });
-        }), dates);
+    attendance.registerRows(per.fromdate, per.todate, function (pErr, periodPeople) {
+      if (pErr) return callback(pErr);
+      var people = monthPeople.filter(function (p) { return !isVan(p); }).concat(periodPeople.filter(isVan));
+      require('./mainModel').readDutyRates(function (rErr, rates) {
+        if (rErr) return callback(rErr);
+        var perDay = Math.max(1, Number(rates.van_trips_per_day) || 4);
+        var ids = people.filter(isVan).map(function (p) { return p.person_id; });
+        vanTrips(ids, per, function (tErr, trips) {
+          if (tErr) return callback(tErr);
+          callback(null, people.map(function (p) {
+            var dates = isVan(p) ? per : cal;
+            // A van driver's own trips a day (Masters > Staff) before the Duty Rates default.
+            var need = isVan(p) && Number(p.trips_per_day) > 0 ? Number(p.trips_per_day) : perDay;
+            var pay = payFor(p, dates.days, p.days, isVan(p) ? trips[String(p.person_id)] : null, need);
+            return Object.assign({
+              person_type: p.person_type, person_id: p.person_id, id_number: p.id_number || '', name: p.name || '', dl_name: p.dl_name || '',
+              designation: p.designation || '', is_van: isVan(p), monthly_salary: Number(p.monthly_salary) || 0, salary_from: p.salary_from || '',
+              days_in_month: dates.days, trips_per_day: need, fromdate: dates.fromdate, todate: dates.todate,
+            }, pay, { rate: pay.per_day, totalduties: pay.present_days });
+          }));
+        });
       });
-    });
+    }, month);
   });
 };
 
