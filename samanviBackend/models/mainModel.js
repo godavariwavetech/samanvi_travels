@@ -3197,14 +3197,14 @@ exports.getcollectiondataondatesMdl = function (data, callback) {
 };
 
 // The payments that settled a trip's dues. Shared by the trip lists.
-var TRIP_PAID_REFS_SQL = `-- Which payment settled the trip's dues: "V261212051:1450|AP00003:500", one
+var TRIP_PAID_REFS_SQL = `-- Which payment settled the trip's dues: "V261212051:1450:2026-12-12:Name|AP00003:500:2026-12-13:Name", one
   -- entry per paid line - the Payables voucher, or the Already Paid mark - with
   -- what was paid of it. Off the filed expense rows and the trip's own voucher.
   NULLIF(CONCAT_WS('|',
-    (SELECT GROUP_CONCAT(CONCAT(COALESCE(l.c_number, (SELECT CONCAT('AP', LPAD(ap.id, 5, '0')) FROM payables_already_paid ap WHERE ap.source_table = 'expensive_details' AND ap.source_id = e.id AND ap.undone_at IS NULL ORDER BY ap.id DESC LIMIT 1), 'Paid'), ':', e.payment, ':', e.expensives) ORDER BY e.id SEPARATOR '|')
+    (SELECT GROUP_CONCAT(CONCAT(COALESCE(l.c_number, (SELECT CONCAT('AP', LPAD(ap.id, 5, '0')) FROM payables_already_paid ap WHERE ap.source_table = 'expensive_details' AND ap.source_id = e.id AND ap.undone_at IS NULL ORDER BY ap.id DESC LIMIT 1), 'Paid'), ':', e.payment, ':', COALESCE((SELECT LEFT(pv.voucherdate, 10) FROM mainvoucher_t pv WHERE pv.c_number = l.c_number AND pv.d_in = 0 ORDER BY pv.id DESC LIMIT 1), (SELECT DATE_FORMAT(ap.marked_at, '%Y-%m-%d') FROM payables_already_paid ap WHERE ap.source_table = 'expensive_details' AND ap.source_id = e.id AND ap.undone_at IS NULL ORDER BY ap.id DESC LIMIT 1), ''), ':', e.expensives) ORDER BY e.id SEPARATOR '|')
        FROM expensive_details e LEFT JOIN payables_settled_links l ON l.source_table = 'expensive_details' AND l.source_id = e.id
       WHERE e.c_number = t.c_number AND e.d_in = 0 AND e.isedited > 0 AND e.payment > 0),
-    (SELECT GROUP_CONCAT(CONCAT(COALESCE(l.c_number, NULLIF(x.payables_settled_by, ''), (SELECT CONCAT('AP', LPAD(ap.id, 5, '0')) FROM payables_already_paid ap WHERE ap.source_table = 'mainvoucher_subt' AND ap.source_id = x.id AND ap.undone_at IS NULL ORDER BY ap.id DESC LIMIT 1), 'Paid'), ':', x.payment, ':', x.expensives) ORDER BY x.id SEPARATOR '|')
+    (SELECT GROUP_CONCAT(CONCAT(COALESCE(l.c_number, NULLIF(x.payables_settled_by, ''), (SELECT CONCAT('AP', LPAD(ap.id, 5, '0')) FROM payables_already_paid ap WHERE ap.source_table = 'mainvoucher_subt' AND ap.source_id = x.id AND ap.undone_at IS NULL ORDER BY ap.id DESC LIMIT 1), 'Paid'), ':', x.payment, ':', COALESCE((SELECT LEFT(pv.voucherdate, 10) FROM mainvoucher_t pv WHERE pv.c_number = COALESCE(l.c_number, NULLIF(x.payables_settled_by, '')) AND pv.d_in = 0 ORDER BY pv.id DESC LIMIT 1), (SELECT DATE_FORMAT(ap.marked_at, '%Y-%m-%d') FROM payables_already_paid ap WHERE ap.source_table = 'mainvoucher_subt' AND ap.source_id = x.id AND ap.undone_at IS NULL ORDER BY ap.id DESC LIMIT 1), ''), ':', x.expensives) ORDER BY x.id SEPARATOR '|')
        FROM mainvoucher_subt x LEFT JOIN payables_settled_links l ON l.source_table = 'mainvoucher_subt' AND l.source_id = x.id
       WHERE x.c_number = t.voucher_number AND t.voucher_number <> '' AND x.d_in = 0 AND x.isedited > 0 AND x.payment > 0)
   ), '') AS paid_refs,`;
@@ -10042,7 +10042,36 @@ exports.getsearchdataMdl = function (data, callback) {
       }
     };
 
-    callback(null, response);
+    // Which payment paid each line, for the Payables export: the voucher (or
+    // the Already Paid mark) and its date, as paid_voucher_no / paid_voucher_date.
+    const tx = response.transactions;
+    const paidLines = [];
+    Object.keys(tx).forEach((table) => (tx[table] || []).forEach((r) => { if (Number(r.payment) > 0 || Number(r.isedited) > 0) paidLines.push(r); }));
+    const edIds = (tx.expensive_details || []).filter((r) => paidLines.indexOf(r) >= 0).map((r) => r.id);
+    const done = () => callback(null, response);
+    if (!paidLines.length) return done();
+    sqldb.query(`SELECT source_id, c_number FROM payables_settled_links WHERE source_table = 'expensive_details' AND source_id IN (?);
+      SELECT source_table, source_id, CONCAT('AP', LPAD(id, 5, '0')) AS no, DATE_FORMAT(marked_at, '%Y-%m-%d') AS d FROM payables_already_paid WHERE undone_at IS NULL AND ledger_id = ?`,
+      [edIds.length ? edIds : [0], Number(data.ledger_id) || 0], function (lErr, res) {
+        if (lErr) { console.log('[payables] paid voucher lookup:', lErr.message); return done(); }
+        const link = {}, mark = {};
+        res[0].forEach((l) => { link[l.source_id] = l.c_number; });
+        res[1].forEach((m) => { mark[m.source_table + ':' + m.source_id] = m; });
+        paidLines.forEach((r) => {
+          const m = mark[r.source_table + ':' + r.id];
+          if (m) { r.paid_voucher_no = m.no; r.paid_voucher_date = m.d; return; }
+          r.paid_voucher_no = (r.source_table === 'expensive_details' ? link[r.id] : r.payables_settled_by) || '';
+        });
+        const nos = Array.from(new Set(paidLines.map((r) => r.paid_voucher_no).filter((n) => n && !/^AP/.test(n))));
+        if (!nos.length) return done();
+        sqldb.query('SELECT c_number, voucherdate FROM mainvoucher_t WHERE d_in = 0 AND c_number IN (?)', [nos], function (vErr, vs) {
+          if (vErr) { console.log('[payables] paid voucher dates:', vErr.message); return done(); }
+          const dateOf = {};
+          vs.forEach((v) => { dateOf[v.c_number] = String(v.voucherdate || '').slice(0, 10); });
+          paidLines.forEach((r) => { if (!r.paid_voucher_date && dateOf[r.paid_voucher_no]) r.paid_voucher_date = dateOf[r.paid_voucher_no]; });
+          done();
+        });
+      });
   };
 
   dbutil.execQuery(sqldb, QRY_TO_EXEC, cntxtDtls, handleResults);

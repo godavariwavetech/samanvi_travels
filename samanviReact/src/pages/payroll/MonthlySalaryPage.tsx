@@ -61,7 +61,7 @@ function DaysModal({ row, month, onClose }: { row: any; month: string; onClose: 
       { label: 'Vehicle No', key: 'vehicles', filterable: true, render: (v) => v ? <span className="font-semibold text-slate-700">{String(v)}</span> : dash },
       { label: 'Trips Done / Target', key: 'trips', align: 'center', render: (v, r: any) => <span className={`font-bold ${Number(v) < Number(r.target ?? row.trips_per_day) ? 'text-red-600' : 'text-emerald-700'}`}>{String(v)} <span className="font-normal text-slate-400">/ {r.target ?? row.trips_per_day}</span></span> },
       { label: 'Halts', key: 'halts', align: 'center', render: count('text-amber-600') },
-      { label: 'Day', key: 'status', align: 'center', filterable: true, render: (v) => <Badge variant={v === 'Paid' ? 'success' : 'danger'}>{v === 'Paid' ? 'Paid day' : 'Short day'}</Badge> },
+      { label: 'Day', key: 'status', align: 'center', filterable: true, render: (v) => <Badge variant={v === 'Paid' ? 'success' : v === 'Upcoming' ? 'default' : 'danger'}>{v === 'Paid' ? 'Paid day' : v === 'Upcoming' ? 'Upcoming' : 'Short day'}</Badge> },
     ] as Column[] : [
       { label: 'Attendance', key: 'status', filterable: true, render: (v) => <Badge variant={v === 'Present' ? 'success' : v === 'Absent' ? 'danger' : 'warning'}>{v === 'Absent' ? 'Leave' : String(v)}</Badge> },
     ] as Column[]),
@@ -82,7 +82,7 @@ function DaysModal({ row, month, onClose }: { row: any; month: string; onClose: 
           <button onClick={onClose} className="text-slate-400 hover:text-red-500 p-1" title="Close"><X className="w-5 h-5" /></button>
         </div>
         <DataTable columns={columns} data={row.daily ?? []} actions={[]}
-          footer={(list) => ({ _idx: 'Total', trips: sumOf(list, 'trips'), halts: sumOf(list, 'halts'), paid_day: sumOf(list, 'paid_day'), status: van ? `${sumOf(list, 'paid_day')} paid · ${list.length - sumOf(list, 'paid_day')} short` : '' })} />
+          footer={(list) => ({ _idx: 'Total', trips: sumOf(list, 'trips'), halts: sumOf(list, 'halts'), paid_day: sumOf(list, 'paid_day'), status: van ? `${sumOf(list, 'paid_day')} paid · ${list.filter((d: any) => d.status === 'Short').length} short` : '' })} />
       </GlassCard>
     </FormModal>
   )

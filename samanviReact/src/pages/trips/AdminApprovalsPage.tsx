@@ -9,6 +9,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { GlassCard, Button, Label, DataTable, Badge, PageHeader, DateRangePicker, TopNavTabs, ApprovalStatusTabs, ApprovalRowActions, ApprovalBulkButtons, ApprovalModalButtons, RejectionReasonNote, askDelete } from '@/components/shared'
 import type { Column, ApprovalTab } from '@/components/shared'
+import { PayablesVoucherOpener } from '@/pages/accounting/PayablesPopup'
 import { tripsService } from '@/services/trips.service'
 import { formatDate, todayISO, localDateTime } from '@/lib/utils'
 import ReferenceAuditModal from '@/components/shared/ReferenceAuditModal'
@@ -260,7 +261,7 @@ export default function AdminApprovalsPage() {
       label: 'Payables Vouchers', key: '_paid', filterable: true, ownRefRender: true, headerClassName: 'bg-emerald-600',
       filterOptions: ['Paid', 'Not paid'].map((o) => ({ label: o, value: o })),
       render: (_v: unknown, r: any) => {
-        const list = String(r.paid_refs ?? '').split('|').filter(Boolean).map((x) => { const [no, amount, ...name] = x.split(':'); return { no, amount: Number(amount) || 0, name: name.join(':') } })
+        const list = String(r.paid_refs ?? '').split('|').filter(Boolean).map((x) => { const [no, amount, date, ...name] = x.split(':'); return { no, amount: Number(amount) || 0, date, name: name.join(':') } })
         if (!list.length) return <span className="inline-block whitespace-nowrap rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-700" title="No payment has been made for this trip in Payables yet">Not paid yet</span>
         return (
           <div className="min-w-[12rem] space-y-0.5 text-xs">
@@ -268,7 +269,8 @@ export default function AdminApprovalsPage() {
               <div key={i} className="flex items-center gap-2 whitespace-nowrap" title={x.name ? `Paid to ${x.name}` : undefined}>
                 {/^(AP|Paid)/.test(x.no)
                   ? <span className="font-mono font-bold text-slate-600" title="Marked Already Paid in Payables (no voucher)">{x.no}</span>
-                  : <button type="button" data-payable-voucher onClick={() => setViewVoucher(x.no)} title="Open this Payables voucher" className="font-mono font-bold text-blue-700 underline decoration-dotted underline-offset-2 hover:text-blue-900">{x.no}</button>}
+                  : <button type="button" data-payable-voucher onClick={() => setViewVoucher(x.no)} title="Open this voucher in Payables" className="font-mono font-bold text-blue-700 underline decoration-dotted underline-offset-2 hover:text-blue-900">{x.no}</button>}
+                {x.date && <span className="text-slate-500">{formatDate(x.date)}</span>}
                 <span className="font-semibold text-emerald-700">₹{x.amount.toLocaleString('en-IN')}</span>
                 {x.name && <span className="text-slate-400 truncate max-w-[9rem]">{x.name}</span>}
               </div>
@@ -395,7 +397,7 @@ export default function AdminApprovalsPage() {
           onViewClose={() => { setViewTrip(null); refreshAfterStatus(); qc.invalidateQueries({ queryKey: ['voucher-search'] }) }} />
       )}
       {/* The Payables voucher behind a number in the Payables Vouchers column */}
-      {viewVoucher && <VoucherApprovalsPage key={viewVoucher} viewRef={viewVoucher} onViewClose={() => setViewVoucher(null)} />}
+      {viewVoucher && <PayablesVoucherOpener key={viewVoucher} voucherNo={viewVoucher} onClose={() => setViewVoucher(null)} />}
       {viewTrip && !viewTrip.voucher_number && (
         <ReferenceAuditModal reference={String(viewTrip.c_number ?? '')} initialRecord={viewTrip} moduleLabel="Trip"
           onClose={() => setViewTrip(null)}

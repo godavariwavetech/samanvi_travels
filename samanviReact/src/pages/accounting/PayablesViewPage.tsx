@@ -945,6 +945,9 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
   // Leaving: back to the report underneath when opened as a popup, otherwise
   // this is its own tab and closes it.
   const leave = () => { if (onClose) onClose(); else window.close() }
+  // Opened from a trip's paying voucher: only the dates, the table and the
+  // voucher entry are shown.
+  const compact = !!ledgerData?.compact
 
   // Set when arriving via "Edit in Payables" from an existing voucher in
   // Voucher Approvals — pre-fills the form below with that voucher's own
@@ -1749,25 +1752,29 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
   }
 
   // ── Exports ──────────────────────────────────────────────────────────────
+  // The voucher (or Already Paid mark) that paid a line, and its date. A line
+  // ticked for the voucher being made now has none yet.
+  const ofThisVoucher = (r: any) => !!editVoucher && voucherRowKeys.has(rowKey(r))
+  const paidVoucherNo = (r: any): string => String(r.paid_voucher_no || (ofThisVoucher(r) ? editVoucher!.c_number : '') || '')
+  const paidVoucherDate = (r: any): string => String(r.paid_voucher_date || (ofThisVoucher(r) ? editVoucher!.voucherdate : '') || '')
   const title = ledgerName ? `${ledgerName} — Payables Report` : 'Payables Report'
 
   const exportToExcel = () => {
-    const headers = ['Sl No', 'Date', 'Trip Date', 'Ref No', 'Voucher Type', 'Trip Status', 'Vehicle No', 'Description', 'Amount', 'Payment', 'Balance', 'Remarks']
+    const headers = ['Sl No', 'Date', 'Ref No', 'Vehicle No', 'Description', 'Amount', 'Payment', 'Balance', 'Voucher No', 'Voucher Date', 'Remarks']
     const dataRows = shownRows.map((r, i) => [
       i + 1,
       fmt(resolveDateStr(r)),
-      r.trip_date && r.trip_c_number ? fmt(r.trip_date) : '-',
       r.c_number || '-',
-      r.vouchertype || '-',
-      r.trip_status || '-',
       r.vehicleNo || r.bus_no || '-',
       r.description || '-',
       displayAmt(r),
       r.temppayment || 0,
       isCreditAcct(r) ? r.tempbalance || 0 : '-',
+      paidVoucherNo(r) || '-',
+      paidVoucherDate(r) ? fmt(paidVoucherDate(r)) : '-',
       r.payablesremarks || '',
     ])
-    const totalRow = ['', '', '', '', '', '', '', 'Grand Total', grandAmount, grandPayment, grandBalance, '']
+    const totalRow = ['', '', '', '', 'Grand Total', grandAmount, grandPayment, grandBalance, '', '', '']
     const data = [headers, ...dataRows, totalRow]
     const ws = XLSX.utils.aoa_to_sheet(data)
     ws['!cols'] = data[0].map((_: any, i: number) => ({ wch: Math.max(...data.map(r => String(r[i] ?? '').length)) + 2 }))
@@ -1784,26 +1791,25 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
     const doc = new jsPDF('landscape')
     doc.setFontSize(14)
     doc.text(title, 14, 15)
-    const headers = ['Sl No', 'Date', 'Trip Date', 'Ref No', 'Voucher Type', 'Trip Status', 'Vehicle No', 'Description', 'Amount', 'Payment', 'Balance', 'Remarks']
+    const headers = ['Sl No', 'Date', 'Ref No', 'Vehicle No', 'Description', 'Amount', 'Payment', 'Balance', 'Voucher No', 'Voucher Date', 'Remarks']
     const body: any[][] = shownRows.map((r, i) => [
       (i + 1).toString(),
       fmt(resolveDateStr(r)),
-      r.trip_date && r.trip_c_number ? fmt(r.trip_date) : '-',
       r.c_number || '-',
-      r.vouchertype || '-',
-      r.trip_status || '-',
       r.vehicleNo || r.bus_no || '-',
       r.description || '-',
       { content: displayAmt(r).toFixed(2), styles: { halign: 'right' as const } },
       { content: (r.temppayment || 0).toFixed(2), styles: { halign: 'right' as const } },
       { content: isCreditAcct(r) ? (r.tempbalance || 0).toFixed(2) : '-', styles: { halign: 'right' as const } },
+      paidVoucherNo(r) || '-',
+      paidVoucherDate(r) ? fmt(paidVoucherDate(r)) : '-',
       r.payablesremarks || '',
     ])
-    body.push(['', '', '', '', '', '', '', { content: 'Grand Total', styles: { fontStyle: 'bold' as const, halign: 'right' as const } },
+    body.push(['', '', '', '', { content: 'Grand Total', styles: { fontStyle: 'bold' as const, halign: 'right' as const } },
       { content: grandAmount.toFixed(2), styles: { fontStyle: 'bold' as const, halign: 'right' as const } },
       { content: grandPayment.toFixed(2), styles: { fontStyle: 'bold' as const, halign: 'right' as const } },
       { content: grandBalance.toFixed(2), styles: { fontStyle: 'bold' as const, halign: 'right' as const } },
-      '',
+      '', '', '',
     ])
     autoTable(doc, {
       head: [headers],
@@ -1812,21 +1818,19 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
       theme: 'grid',
       headStyles: { fillColor: [41, 128, 185], textColor: 255, fontStyle: 'bold', halign: 'center' },
       styles: { fontSize: 8, cellPadding: 2 },
-      // 12 columns must still fit A4 landscape's 269mm of printable width:
-      // Description and Remarks give up the room the two trip columns take.
+      // 11 columns across A4 landscape's 269mm of printable width.
       columnStyles: {
         0: { cellWidth: 12, halign: 'center' },
-        1: { cellWidth: 20 },
-        2: { cellWidth: 20 },
-        3: { cellWidth: 22 },
-        4: { cellWidth: 22 },
-        5: { cellWidth: 20 },
-        6: { cellWidth: 24 },
-        7: { cellWidth: 33 },
-        8: { cellWidth: 22, halign: 'right' },
-        9: { cellWidth: 22, halign: 'right' },
-        10: { cellWidth: 22, halign: 'right' },
-        11: { cellWidth: 22 },
+        1: { cellWidth: 21 },
+        2: { cellWidth: 25 },
+        3: { cellWidth: 25 },
+        4: { cellWidth: 44 },
+        5: { cellWidth: 23, halign: 'right' },
+        6: { cellWidth: 23, halign: 'right' },
+        7: { cellWidth: 23, halign: 'right' },
+        8: { cellWidth: 25 },
+        9: { cellWidth: 21 },
+        10: { cellWidth: 27 },
       },
     })
     doc.save(`${title.replace(/[^a-z0-9]/gi, '_')}_${Date.now()}.pdf`)
@@ -1874,11 +1878,11 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
         </button>
         <PageHeader
           title={`Payables${ledgerName ? ` — ${ledgerName}` : ''}`}
-          subtitle="Track and record outstanding payable transactions"
+          subtitle={compact && editVoucher ? `Voucher ${editVoucher.c_number}: the transactions it paid` : 'Track and record outstanding payable transactions'}
         />
       </div>
 
-      {editVoucher && (
+      {editVoucher && !compact && (
         <GlassCard className="p-4 space-y-4" colorBar="bg-gradient-to-r from-purple-500 to-indigo-500">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 text-sm text-purple-800 flex-1 min-w-0">
@@ -2493,7 +2497,7 @@ export function PayablesView({ initialData, onClose }: { initialData?: any; onCl
             </GlassCard>
           )}
 
-          <AlreadyPaidList ledgerId={ledgerId} canUndo={voucherRights.canEdit} onUndone={() => reloadKeeping(rows)} />
+          {!compact && <AlreadyPaidList ledgerId={ledgerId} canUndo={voucherRights.canEdit} onUndone={() => reloadKeeping(rows)} />}
         </>
       )}
     </motion.div>

@@ -1,10 +1,22 @@
 import axios from 'axios'
+import { toast } from 'sonner'
 import { logIfDeletion } from './deletionLog'
+import { guarded } from './submitGuard'
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL ?? '/nodeapp/',
   headers: { 'Content-Type': 'application/json' },
 })
+
+// Every save goes through the guard: the screen is blocked until it is
+// answered and the same save is never sent twice (see submitGuard.ts).
+// The instance's own post/get/... are bound inside axios, so each is wrapped here.
+const raw = { get: api.get.bind(api), delete: api.delete.bind(api), post: api.post.bind(api), put: api.put.bind(api), patch: api.patch.bind(api) }
+api.get = ((url: string, config?: any) => guarded('get', url, config?.params, () => raw.get(url, config))) as typeof api.get
+api.delete = ((url: string, config?: any) => guarded('delete', url, config?.data, () => raw.delete(url, config))) as typeof api.delete
+api.post = ((url: string, data?: any, config?: any) => guarded('post', url, data, () => raw.post(url, data, config))) as typeof api.post
+api.put = ((url: string, data?: any, config?: any) => guarded('put', url, data, () => raw.put(url, data, config))) as typeof api.put
+api.patch = ((url: string, data?: any, config?: any) => guarded('patch', url, data, () => raw.patch(url, data, config))) as typeof api.patch
 
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('acstkn')
@@ -42,6 +54,8 @@ api.interceptors.response.use(
     if (s === 401 || (s === 403 && res.data?.msg === 'Token expired')) {
       redirectToLogin()
     }
+    // The server refused a save it had just received (a double submit).
+    if (res.data?.duplicate) toast.warning(res.data?.msg || 'This was already submitted a moment ago.')
     // A successful delete goes to the Deleted Records log.
     logIfDeletion(api, res)
     return res

@@ -130,6 +130,8 @@ app.use('/nodeapp', function (req, res, next) {
     if (!rolePermissionsReady) return res.status(503).json({ status: 503, msg: 'Application is initializing' });
     next();
 });
+// The same save sent twice by one login (a double click) is entered once.
+app.use('/nodeapp', require('./utils/duplicateGuard'));
 app.use('/nodeapp', require('./routes/routes'));
 
 function logErrors(err, req, res, next) {

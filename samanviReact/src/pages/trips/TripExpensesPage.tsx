@@ -75,13 +75,14 @@ const num = (v: any) => Number(v) || 0
 const noCell = <span className="text-slate-300">—</span>
 // The Payables vouchers (or Already Paid marks) that paid the trip's dues: "V261212051:1450:Name|...".
 const paidRefsCell = (v: unknown) => {
-  const list = String(v ?? '').split('|').filter(Boolean).map((x) => { const [no, amount, ...name] = x.split(':'); return { no, amount: num(amount), name: name.join(':') } })
+  const list = String(v ?? '').split('|').filter(Boolean).map((x) => { const [no, amount, date, ...name] = x.split(':'); return { no, amount: num(amount), date, name: name.join(':') } })
   if (!list.length) return <span className="inline-block whitespace-nowrap rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-700" title="No payment has been made for this trip in Payables yet">Not paid yet</span>
   return (
     <div className="min-w-[12rem] space-y-0.5 text-xs">
       {list.map((x, i) => (
         <div key={i} className="flex items-center gap-2 whitespace-nowrap" title={x.name ? `Paid to ${x.name}` : undefined}>
           <span className="font-mono font-bold text-blue-700">{x.no}</span>
+          {x.date && <span className="text-slate-500">{formatDate(x.date)}</span>}
           <span className="font-semibold text-emerald-700">₹{x.amount.toLocaleString('en-IN')}</span>
           {x.name && <span className="text-slate-400 truncate max-w-[9rem]">{x.name}</span>}
         </div>

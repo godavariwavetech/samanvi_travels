@@ -45,20 +45,22 @@ function payFor(person, daysInMonth, days, trips, perDay, dates) {
   var out = { present_days: 0, absent_days: 0, not_marked: 0, trips: 0, halts: 0, pending_trips: 0, short_days: 0, short_trips: 0, unmarked_trips: 0, daily: [] };
   if (van) {
     trips = trips || {};
-    // Every day of the period that has come, with or without a trip.
+    // Every day of the period, 21st to 20th, with or without a trip. A day
+    // still to come is listed as Upcoming and is not a short day.
     var today = moment().utcOffset('+05:30').format('YYYY-MM-DD');
-    var last = dates && dates.todate < today ? dates.todate : today;
     var list = [];
-    if (dates) for (var d = moment(dates.fromdate, 'YYYY-MM-DD'); d.format('YYYY-MM-DD') <= last; d.add(1, 'day')) list.push(d.format('YYYY-MM-DD'));
+    if (dates) for (var d = moment(dates.fromdate, 'YYYY-MM-DD'); d.format('YYYY-MM-DD') <= dates.todate; d.add(1, 'day')) list.push(d.format('YYYY-MM-DD'));
     Object.keys(trips).forEach(function (k) { if (list.indexOf(k) < 0) list.push(k); });
     list.sort().forEach(function (day) {
       var t = trips[day] || { trips: 0, halts: 0, pending: 0, vehicles: [] };
       var paid = t.trips > 0 ? 1 : 0;
       out.trips += t.trips; out.halts += t.halts; out.pending_trips += t.pending;
       out.present_days += paid;
-      if (!paid) out.short_days++;
+      var upcoming = !paid && day > today;
+      if (upcoming) { /* not counted */ }
+      else if (!paid) out.short_days++;
       else if (t.trips < perDay) out.short_trips += perDay - t.trips;
-      out.daily.push({ date: day, status: paid ? 'Paid' : 'Short', trips: t.trips, target: perDay, halts: t.halts, pending: t.pending, vehicles: (t.vehicles || []).join(', '), paid_day: paid });
+      out.daily.push({ date: day, status: paid ? 'Paid' : upcoming ? 'Upcoming' : 'Short', trips: t.trips, target: perDay, halts: t.halts, pending: t.pending, vehicles: (t.vehicles || []).join(', '), paid_day: paid });
     });
     out.paid_days = out.present_days;
     out.target_trips = out.paid_days * perDay;
