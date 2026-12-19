@@ -24,6 +24,7 @@ const rupees = (v: unknown) => `₹${formatAmount(v)}`
 const sumOf = (rows: any[], key: string) => rows.reduce((s, r) => s + (Number(r[key]) || 0), 0)
 const kindBadge = (k: string) => <Badge variant={k === 'Bus Driver' ? 'info' : k === 'Van Driver' ? 'teal' : k === 'Helper' ? 'purple' : 'slate'}>{k}</Badge>
 type View = 'todo' | 'done' | 'groups'
+const KIND_ORDER = ['Van Driver', 'Bus Driver', 'Helper', 'Staff']
 const uniq = (list: string[]) => Array.from(new Set(list.filter(Boolean)))
 
 export default function SalaryPayablesPage() {
@@ -40,9 +41,10 @@ export default function SalaryPayablesPage() {
     queryFn: () => payrollService.getGeneratedSalaries({ plain: 1 }),
     staleTime: 0,
   })
+  // Van drivers first, then drivers, helpers and staff; names A to Z in each.
   const all: any[] = useMemo(() => ((data?.data ?? []) as any[]).map((r) => ({
     ...r, ...payFlags(r), _kind: salaryKind(r), _period: salaryPeriodLabel(r),
-  })), [data])
+  })).sort((a, b) => KIND_ORDER.indexOf(a._kind) - KIND_ORDER.indexOf(b._kind) || String(a.name ?? '').trim().localeCompare(String(b.name ?? '').trim(), undefined, { sensitivity: 'base' })), [data])
   // The box picked on top: everyone, or one kind of employee.
   const [kind, setKind] = useState('')
   const shown = kind ? all.filter((r) => r._kind === kind) : all
@@ -127,10 +129,10 @@ export default function SalaryPayablesPage() {
 
   const boxes = [
     { kind: '', label: 'All Salaries', icon: Wallet, color: 'from-slate-500 to-slate-700' },
-    { kind: 'Bus Driver', label: 'Drivers', icon: Bus, color: 'from-blue-500 to-indigo-500' },
-    { kind: 'Staff', label: 'Staff', icon: Users, color: 'from-amber-400 to-orange-500' },
     { kind: 'Van Driver', label: 'VD (Van Drivers)', icon: Truck, color: 'from-teal-400 to-cyan-500' },
+    { kind: 'Bus Driver', label: 'Drivers', icon: Bus, color: 'from-blue-500 to-indigo-500' },
     { kind: 'Helper', label: 'Helpers', icon: HardHat, color: 'from-violet-400 to-purple-500' },
+    { kind: 'Staff', label: 'Staff', icon: Users, color: 'from-amber-400 to-orange-500' },
   ].map((b) => {
     const list = b.kind ? all.filter((r) => r._kind === b.kind) : all
     const open = list.filter(canPost)
