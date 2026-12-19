@@ -7,7 +7,7 @@ import { Button, GlassCard, Label, Select, DataTable, Badge, PageHeader } from '
 import type { Column } from '@/components/shared'
 import { payrollService } from '@/services/payroll.service'
 import { formatDate } from '@/lib/utils'
-import { GroupBox } from './GroupBox'
+import { SalaryBox } from './GroupBox'
 import { advancesColumn, arrearsColumn, extraFlags } from './salaryColumns'
 import { calendarMonth, periodEnding } from '@/lib/payPeriod'
 import { SalaryEditModal, salaryLock } from './SalaryEditModal'
@@ -30,7 +30,7 @@ const DUTY = 'Per duty · 21st to 20th', MONTH = 'Monthly salary · calendar mon
 const BOXES: Record<Kind, { label: string; hint: string; from: string; icon: typeof Bus; color: string }> = {
   Driver: { label: 'Drivers', hint: DUTY, from: 'Salary Generation', icon: Bus, color: 'from-blue-500 to-indigo-500' },
   Staff: { label: 'Staff', hint: MONTH, from: 'Monthly Salaries', icon: Users, color: 'from-amber-400 to-orange-500' },
-  'Van Driver': { label: 'VD (Van Drivers)', hint: MONTH, from: 'Monthly Salaries', icon: Truck, color: 'from-teal-400 to-cyan-500' },
+  'Van Driver': { label: 'VD (Van Drivers)', hint: 'Monthly salary · 21st to 20th', from: 'Monthly Salaries', icon: Truck, color: 'from-teal-400 to-cyan-500' },
   Helper: { label: 'Helpers', hint: DUTY, from: 'Salary Generation', icon: HardHat, color: 'from-violet-400 to-purple-500' },
 }
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -78,7 +78,7 @@ export default function SalaryReportPage() {
     .filter((r) => !kind || r._kind === kind)
     .sort((a, b) => String(b.period).localeCompare(String(a.period)) || KINDS.indexOf(a._kind) - KINDS.indexOf(b._kind) || String(a.name).localeCompare(String(b.name))),
   [inMonth, kind])
-  const boxes = KINDS.map((k) => { const list = inMonth.filter((r) => r._kind === k); return { kind: k, ...BOXES[k], count: list.length, total: sum(list, 'final_amount'), arrears: sum(list, 'arrears'), advances: sum(list, 'advances') } })
+  const boxes = KINDS.map((k) => { const list = inMonth.filter((r) => r._kind === k); return { kind: k, ...BOXES[k], count: list.length, total: sum(list, 'final_amount'), gross: sum(list, 'duty_amount'), arrears: sum(list, 'arrears'), advances: sum(list, 'advances'), paid: sum(list, 'paid_amount'), balance: sum(list, 'balance') } })
 
   const qc = useQueryClient()
   const { canEdit } = usePermissions()
@@ -166,14 +166,20 @@ export default function SalaryReportPage() {
         </div>
         <p className="text-xs text-slate-500 mt-3">
           Drivers and helpers paid per duty run by pay period: the 21st of the month before to the 20th (Dec = 21 Nov – 20 Dec).
-          Staff, van drivers and others on Staff Attendance run by calendar month (Dec = 1 – 31 Dec). Each row shows its own dates.
+          Van drivers are paid a monthly salary for the same pay period. Staff run by calendar month (Dec = 1 – 31 Dec). Each row shows its own dates.
         </p>
       </GlassCard>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {boxes.map((b) => (
-          <GroupBox key={b.kind} label={b.label} total={rupees(b.total)} Icon={b.icon} color={b.color} active={kind === b.kind}
-            note={b.count ? `${b.count} salar${b.count === 1 ? 'y' : 'ies'}` : `None generated yet (${b.from})`} hint={b.hint}
-            details={[{ label: 'Arrears', value: rupees(b.arrears), className: 'text-emerald-700' }, { label: 'Advances', value: rupees(b.advances), className: 'text-red-600' }]}
+          <SalaryBox key={b.kind} label={b.label} Icon={b.icon} color={b.color} active={kind === b.kind}
+            note={b.count ? `${b.count} salar${b.count === 1 ? 'y' : 'ies'}` : `None generated yet (${b.from})`}
+            top={{ label: 'Gross Salary', value: rupees(b.gross) }}
+            lines={[
+              { label: '+ Arrears / Bonus', value: rupees(b.arrears), className: 'text-emerald-700' },
+              { label: '− Advances / Deductions', value: rupees(b.advances), className: 'text-red-600' },
+            ]}
+            bottom={{ label: 'Net Pay', value: rupees(b.total) }}
+            foot={`Paid ${rupees(b.paid)} · Balance ${rupees(b.balance)} · ${b.hint}`}
             onClick={() => { setKind(kind === b.kind ? '' : b.kind); setColFilters({}); setPicked([]) }} />
         ))}
       </div>

@@ -32,3 +32,48 @@ export function GroupBox({ label, total, note, hint, details, Icon, color, activ
     </button>
   )
 }
+
+// A group's money in one box: the main figure on top (e.g. Gross Salary), the
+// smaller lines under it, and the result at the bottom (e.g. Net Pay).
+export function SalaryBox({ label, note, top, lines, bottom, foot, Icon, color, active, onClick }: {
+  label: string
+  note: string
+  top: { label: string; value: string }
+  lines?: { label: string; value: string; className?: string }[]
+  bottom?: { label: string; value: string; className?: string }
+  foot?: string
+  Icon: LucideIcon
+  color: string
+  active: boolean
+  onClick: () => void
+}) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={active}
+      className={cn('text-left rounded-2xl border bg-white/80 p-4 transition-all hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400',
+        active ? 'border-blue-500 ring-2 ring-blue-500/30 shadow-md' : 'border-slate-200')}>
+      <div className="flex items-center gap-3">
+        <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${color} flex items-center justify-center flex-shrink-0`}><Icon className="w-5 h-5 text-white" /></div>
+        <div className="min-w-0">
+          <div className="text-sm font-bold text-slate-700">{label}</div>
+          <div className="text-xs text-slate-500 font-semibold">{note}</div>
+        </div>
+      </div>
+      <div className="mt-3 flex items-baseline justify-between gap-2">
+        <span className="text-xs font-semibold text-slate-500">{top.label}</span>
+        <span className="text-lg font-black text-slate-800">{top.value}</span>
+      </div>
+      {lines?.map((d) => (
+        <div key={d.label} className="flex items-baseline justify-between gap-2 text-xs text-slate-500">
+          <span>{d.label}</span><span className={cn('font-bold', d.className)}>{d.value}</span>
+        </div>
+      ))}
+      {bottom && (
+        <div className="mt-2 pt-2 border-t border-slate-200 flex items-baseline justify-between gap-2">
+          <span className="text-xs font-bold text-slate-600">{bottom.label}</span>
+          <span className={cn('text-lg font-black', bottom.className ?? 'text-emerald-700')}>{bottom.value}</span>
+        </div>
+      )}
+      {foot && <div className="text-[11px] text-slate-400 mt-1">{foot}</div>}
+    </button>
+  )
+}

@@ -2,9 +2,10 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { motion } from 'motion/react'
 import { AnimatePresence } from 'motion/react'
-import { CheckCircle2, Hourglass, Layers, Users, Wallet } from 'lucide-react'
+import { Bus, HardHat, Layers, Truck, Users, Wallet } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
-import { GlassCard, Select, Input, DataTable, Badge, Button, PageHeader, RecordModal } from '@/components/shared'
+import { Select, Input, DataTable, Badge, Button, PageHeader, RecordModal } from '@/components/shared'
+import { SalaryBox } from './GroupBox'
 import type { Column } from '@/components/shared'
 import { payrollService } from '@/services/payroll.service'
 import { formatAmount, formatDateTime } from '@/lib/utils'
@@ -40,7 +41,10 @@ export default function SalaryPayablesPage() {
   const all: any[] = useMemo(() => ((data?.data ?? []) as any[]).map((r) => ({
     ...r, ...payFlags(r), _kind: salaryKind(r), _period: salaryPeriodLabel(r),
   })), [data])
-  const todo = all.filter(canPost), done = all.filter((r) => !canPost(r))
+  // The box picked on top: everyone, or one kind of employee.
+  const [kind, setKind] = useState('')
+  const shown = kind ? all.filter((r) => r._kind === kind) : all
+  const todo = shown.filter(canPost), done = shown.filter((r) => !canPost(r))
   const rows = view === 'todo' ? todo : done
   // One row per move: the employees ticked together on a sheet.
   const [openGroup, setOpenGroup] = useState<string | null>(null)
@@ -60,7 +64,7 @@ export default function SalaryPayablesPage() {
     }).sort((a, b) => String(b.batch_no).localeCompare(String(a.batch_no)))
   }, [all])
   const group = groups.find((g) => g.batch_no === openGroup)
-  const payGroup = (g: any) => { setOpenGroup(null); setPicked([]); setView('todo'); setFilters({ batch_no: [g.batch_no] }) }
+  const payGroup = (g: any) => { setOpenGroup(null); setPicked([]); setKind(''); setView('todo'); setFilters({ batch_no: [g.batch_no] }) }
   const stateBadge = (s: string) => <Badge variant={s === 'Paid' ? 'success' : s === 'Part paid' ? 'info' : s === 'Not paid' ? 'warning' : 'default'}>{s}</Badge>
   const groupColumns: Column[] = [
     { label: 'Sl No', key: '_idx', align: 'center', render: (_v, _r, i) => <span className="text-sm text-slate-500">{i + 1}</span> },
@@ -111,13 +115,18 @@ export default function SalaryPayablesPage() {
     { label: 'Remarks', key: 'remarks', render: (v) => v ? <span className="text-xs text-slate-600">{String(v)}</span> : <span className="text-slate-300">—</span> },
   ]
 
-  const cards = [
-    { label: 'Salaries To Pay', value: todo.length, icon: Users, color: 'from-amber-400 to-orange-500' },
-    { label: 'Balance To Pay', value: rupees(sumOf(todo, 'balance')), icon: Wallet, color: 'from-rose-400 to-red-500' },
-    { label: 'Part Paid', value: todo.filter((r) => r.status === 'Part Paid').length, icon: Hourglass, color: 'from-sky-400 to-blue-500' },
-    { label: 'Completed', value: done.filter((r) => r.status === 'Paid').length, icon: CheckCircle2, color: 'from-emerald-400 to-teal-500' },
-    { label: 'Paid So Far', value: rupees(sumOf(all, 'paid_amount')), icon: Wallet, color: 'from-emerald-500 to-green-600' },
-  ]
+  const boxes = [
+    { kind: '', label: 'All Salaries', icon: Wallet, color: 'from-slate-500 to-slate-700' },
+    { kind: 'Bus Driver', label: 'Drivers', icon: Bus, color: 'from-blue-500 to-indigo-500' },
+    { kind: 'Staff', label: 'Staff', icon: Users, color: 'from-amber-400 to-orange-500' },
+    { kind: 'Van Driver', label: 'VD (Van Drivers)', icon: Truck, color: 'from-teal-400 to-cyan-500' },
+    { kind: 'Helper', label: 'Helpers', icon: HardHat, color: 'from-violet-400 to-purple-500' },
+  ].map((b) => {
+    const list = b.kind ? all.filter((r) => r._kind === b.kind) : all
+    const open = list.filter(canPost)
+    return { ...b, count: list.length, open: open.length, part: open.filter((r) => r.status === 'Part Paid').length, done: list.filter((r) => r.status === 'Paid').length,
+      net: sumOf(list, 'final_amount'), paid: sumOf(list, 'paid_amount'), balance: sumOf(list, 'balance') }
+  })
 
   const showBar = (
           <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -136,12 +145,14 @@ export default function SalaryPayablesPage() {
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
       <PageHeader title="Salary Payables" subtitle="Pay the salaries moved from Salary Generation and Monthly Salaries, in full or in parts" />
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-        {cards.map((c) => (
-          <GlassCard key={c.label} className="p-4 flex items-center gap-3">
-            <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${c.color} flex items-center justify-center flex-shrink-0`}><c.icon className="w-5 h-5 text-white" /></div>
-            <div><div className="text-xl font-black text-slate-800">{c.value}</div><div className="text-xs text-slate-500 font-semibold">{c.label}</div></div>
-          </GlassCard>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+        {boxes.map((b) => (
+          <SalaryBox key={b.label} label={b.label} Icon={b.icon} color={b.color} active={kind === b.kind}
+            note={b.count ? `${b.open} to pay · ${b.part} part paid · ${b.done} completed` : 'None moved yet'}
+            top={{ label: 'Net Pay', value: rupees(b.net) }}
+            lines={[{ label: 'Paid so far', value: rupees(b.paid), className: 'text-blue-700' }]}
+            bottom={{ label: 'Balance To Pay', value: rupees(b.balance), className: 'text-red-600' }}
+            onClick={() => { setKind(b.kind); setPicked([]); setFilters({}) }} />
         ))}
       </div>
       {view === 'groups' ? (
@@ -154,8 +165,8 @@ export default function SalaryPayablesPage() {
         />
       ) : (
       <DataTable
-        key={view}
-        title={view === 'todo' ? 'Salaries To Pay' : 'Completed Salaries'}
+        key={`${view}|${kind}`}
+        title={`${view === 'todo' ? 'Salaries To Pay' : 'Completed Salaries'}${kind ? `: ${boxes.find((b) => b.kind === kind)?.label}` : ''}`}
         columns={columns} data={rows} loading={isLoading} actions={[]}
         tableTop={view === 'todo' ? <SalaryPostBar picked={postRows} payOf={payOf} onDone={() => { setPicked([]); setPay({}) }} /> : undefined}
         selectable={view === 'todo'} rowKey={(r: any) => `${r.id}|${r.balance}`} onSelectionChange={setPicked}

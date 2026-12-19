@@ -5,13 +5,14 @@
 // drivers by the same pay period as bus drivers, the 21st to the 20th, named
 // after the month it ends in ('2026-12' = 21 Nov .. 20 Dec 2026).
 //   Staff:       Amount = Monthly Salary / days in the month x Present days.
-//   Van drivers: the same, but a Present day is a full day only when the driver
-//                did the trips a day asks for (van_trips_per_day, 4 unless
-//                changed in Duty Rates). Fewer trips pay that share of the day:
-//                2 of 4 trips = half a day. More trips than that pay no extra.
+//   Van drivers: attendance is not used. A day with at least one approved trip
+//                is a paid day; every other day of the period (up to today) is
+//                a short day. Amount = Monthly Salary / days in the period x
+//                paid days. Trips are shown against van_trips_per_day (4 unless
+//                changed in Duty Rates, or the driver's own in Masters > Staff).
 //   Monthly target: a driver with Monthly Target Trips set (Masters > Staff) is
-//                paid Monthly Salary x approved trips in the month / target, at
-//                most the full salary; the day rule above is not used for them.
+//                paid Monthly Salary x approved trips in the period / target, at
+//                most the full salary.
 //   Helpers on attendance are paid like staff.
 // A trip here is one service run: a van trip that merged 4 services is 4 trips.
 // Only approved trips count; trips awaiting approval are reported so a short day
@@ -35,52 +36,65 @@ function periodDates(month) {
 }
 exports.periodDates = periodDates;
 
-// The pay of one person. days: { date: 'Present' | 'Absent' }; trips:
-// { date: { trips, halts, pending } } (van drivers only); perDay: trips a full day needs.
-function payFor(person, daysInMonth, days, trips, perDay) {
+// The pay of one person. days: { date: 'Present' | 'Absent' } (staff); trips:
+// { date: { trips, halts, pending, vehicles } } (van drivers only); perDay: the
+// trips a day is measured against; dates: the period, for a van driver's day list.
+function payFor(person, daysInMonth, days, trips, perDay, dates) {
   var van = person.person_type === 'driver';
-  trips = trips || {};
+  var salary = Number(person.monthly_salary) || 0;
   var out = { present_days: 0, absent_days: 0, not_marked: 0, trips: 0, halts: 0, pending_trips: 0, short_days: 0, short_trips: 0, unmarked_trips: 0, daily: [] };
-  var paid = 0;
-  Object.keys(days).forEach(function (d) {
-    if (days[d] === 'Present') out.present_days++;
+  if (van) {
+    trips = trips || {};
+    // Every day of the period that has come, with or without a trip.
+    var today = moment().utcOffset('+05:30').format('YYYY-MM-DD');
+    var last = dates && dates.todate < today ? dates.todate : today;
+    var list = [];
+    if (dates) for (var d = moment(dates.fromdate, 'YYYY-MM-DD'); d.format('YYYY-MM-DD') <= last; d.add(1, 'day')) list.push(d.format('YYYY-MM-DD'));
+    Object.keys(trips).forEach(function (k) { if (list.indexOf(k) < 0) list.push(k); });
+    list.sort().forEach(function (day) {
+      var t = trips[day] || { trips: 0, halts: 0, pending: 0, vehicles: [] };
+      var paid = t.trips > 0 ? 1 : 0;
+      out.trips += t.trips; out.halts += t.halts; out.pending_trips += t.pending;
+      out.present_days += paid;
+      if (!paid) out.short_days++;
+      else if (t.trips < perDay) out.short_trips += perDay - t.trips;
+      out.daily.push({ date: day, status: paid ? 'Paid' : 'Short', trips: t.trips, target: perDay, halts: t.halts, pending: t.pending, vehicles: (t.vehicles || []).join(', '), paid_day: paid });
+    });
+    out.paid_days = out.present_days;
+    out.target_trips = out.paid_days * perDay;
+    out.per_day = Math.round(salary / daysInMonth * 100) / 100;
+    out.amount = Math.round(salary / daysInMonth * out.paid_days);
+    // Paid by the period's trips instead of by the day.
+    var monthTarget = Number(person.monthly_target_trips) || 0;
+    out.monthly_target_trips = monthTarget || null;
+    if (monthTarget > 0) {
+      out.target_trips = monthTarget;
+      out.short_trips = Math.max(0, monthTarget - out.trips);
+      out.amount = Math.round(salary * Math.min(1, out.trips / monthTarget));
+    }
+    return out;
+  }
+  var paidDays = 0;
+  Object.keys(days).sort().forEach(function (d) {
+    if (days[d] === 'Present') { out.present_days++; paidDays++; }
     else if (days[d] === 'Absent') out.absent_days++;
+    out.daily.push({ date: d, status: days[d] || 'Not marked', trips: 0, halts: 0, pending: 0, paid_day: days[d] === 'Present' ? 1 : 0 });
   });
   out.not_marked = daysInMonth - out.present_days - out.absent_days;
-  Array.from(new Set(Object.keys(days).concat(Object.keys(trips)))).sort().forEach(function (d) {
-    var t = trips[d] || { trips: 0, halts: 0, pending: 0 };
-    var share = days[d] !== 'Present' ? 0 : van ? Math.min(1, t.trips / perDay) : 1;
-    paid += share;
-    out.trips += t.trips; out.halts += t.halts; out.pending_trips += t.pending;
-    if (van && days[d] === 'Present' && t.trips < perDay) { out.short_days++; out.short_trips += perDay - t.trips; }
-    if (van && days[d] !== 'Present') out.unmarked_trips += t.trips;
-    out.daily.push({ date: d, status: days[d] || 'Not marked', trips: t.trips, halts: t.halts, pending: t.pending, paid_day: Math.round(share * 100) / 100 });
-  });
-  var salary = Number(person.monthly_salary) || 0;
-  out.paid_days = Math.round(paid * 100) / 100;
-  out.target_trips = van ? out.present_days * perDay : null;
+  out.paid_days = paidDays;
+  out.target_trips = null;
+  out.monthly_target_trips = null;
   out.per_day = Math.round(salary / daysInMonth * 100) / 100;
-  out.amount = Math.round(salary / daysInMonth * paid);
-  // Paid by the month's trips instead of by the day.
-  var monthTarget = van ? Number(person.monthly_target_trips) || 0 : 0;
-  out.monthly_target_trips = monthTarget || null;
-  if (monthTarget > 0) {
-    var share = Math.min(1, out.trips / monthTarget);
-    out.target_trips = monthTarget;
-    out.short_days = 0;
-    out.short_trips = Math.max(0, monthTarget - out.trips);
-    out.paid_days = Math.round(share * daysInMonth * 100) / 100;
-    out.amount = Math.round(salary * share);
-  }
+  out.amount = Math.round(salary / daysInMonth * paidDays);
   return out;
 }
 exports.payFor = payFor;
 
-// { driverId: { date: { trips, halts, pending } } }
+// { driverId: { date: { trips, halts, pending, vehicles } } }: vehicles of the approved trips.
 function vanTrips(ids, dates, callback) {
   if (!ids.length) return callback(null, {});
   var list = ids.map(String);
-  sqldb.query(`SELECT t.driver1_id, t.driver2_id, LEFT(t.trip_date, 10) AS d, t.admin_status,
+  sqldb.query(`SELECT t.driver1_id, t.driver2_id, LEFT(t.trip_date, 10) AS d, t.admin_status, t.bus_no,
       (COALESCE(t.trip_run_status, '') = 'Halt') AS halt,
       1 + (SELECT COUNT(*) FROM trip_merged_services ms WHERE ms.trip_id = t.id) AS trip_count
     FROM trip_created t
@@ -93,11 +107,11 @@ function vanTrips(ids, dates, callback) {
       Array.from(new Set([String(r.driver1_id), String(r.driver2_id)])).forEach(function (id) {
         if (list.indexOf(id) < 0) return;
         var day = (out[id] = out[id] || {});
-        var t = (day[r.d] = day[r.d] || { trips: 0, halts: 0, pending: 0 });
+        var t = (day[r.d] = day[r.d] || { trips: 0, halts: 0, pending: 0, vehicles: [] });
         var n = Number(r.trip_count) || 1;
         if (Number(r.admin_status) !== 1) { if (!Number(r.halt)) t.pending += n; }
         else if (Number(r.halt)) t.halts++;
-        else t.trips += n;
+        else { t.trips += n; if (r.bus_no && t.vehicles.indexOf(r.bus_no) < 0) t.vehicles.push(r.bus_no); }
       });
     });
     callback(null, out);
@@ -125,7 +139,7 @@ exports.sheetRows = function (month, callback) {
             var dates = isVan(p) ? per : cal;
             // A van driver's own trips a day (Masters > Staff) before the Duty Rates default.
             var need = isVan(p) && Number(p.trips_per_day) > 0 ? Number(p.trips_per_day) : perDay;
-            var pay = payFor(p, dates.days, p.days, isVan(p) ? trips[String(p.person_id)] : null, need);
+            var pay = payFor(p, dates.days, p.days, isVan(p) ? trips[String(p.person_id)] : null, need, dates);
             return Object.assign({
               person_type: p.person_type, person_id: p.person_id, id_number: p.id_number || '', name: p.name || '', dl_name: p.dl_name || '',
               designation: p.designation || '', is_van: isVan(p), monthly_salary: Number(p.monthly_salary) || 0, salary_from: p.salary_from || '',

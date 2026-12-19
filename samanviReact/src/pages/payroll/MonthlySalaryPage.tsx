@@ -57,12 +57,14 @@ function DaysModal({ row, month, onClose }: { row: any; month: string; onClose: 
   const columns: Column[] = [
     slNo,
     { label: 'Date', key: 'date', filterable: true, render: (v) => formatDate(String(v)) },
-    { label: 'Attendance', key: 'status', filterable: true, render: (v) => <Badge variant={v === 'Present' ? 'success' : v === 'Absent' ? 'danger' : 'warning'}>{v === 'Absent' ? 'Leave' : String(v)}</Badge> },
     ...(van ? [
-      { label: 'Trips Done', key: 'trips', align: 'center', render: (v, r: any) => <span className={`font-bold ${r.status === 'Present' && Number(v) < row.trips_per_day ? 'text-red-600' : 'text-slate-700'}`}>{String(v)} / {row.trips_per_day}</span> },
-      { label: 'Awaiting Approval', key: 'pending', align: 'center', render: count('text-amber-600') },
+      { label: 'Vehicle No', key: 'vehicles', filterable: true, render: (v) => v ? <span className="font-semibold text-slate-700">{String(v)}</span> : dash },
+      { label: 'Trips Done / Target', key: 'trips', align: 'center', render: (v, r: any) => <span className={`font-bold ${Number(v) < Number(r.target ?? row.trips_per_day) ? 'text-red-600' : 'text-emerald-700'}`}>{String(v)} <span className="font-normal text-slate-400">/ {r.target ?? row.trips_per_day}</span></span> },
       { label: 'Halts', key: 'halts', align: 'center', render: count('text-amber-600') },
-    ] as Column[] : []),
+      { label: 'Day', key: 'status', align: 'center', filterable: true, render: (v) => <Badge variant={v === 'Paid' ? 'success' : 'danger'}>{v === 'Paid' ? 'Paid day' : 'Short day'}</Badge> },
+    ] as Column[] : [
+      { label: 'Attendance', key: 'status', filterable: true, render: (v) => <Badge variant={v === 'Present' ? 'success' : v === 'Absent' ? 'danger' : 'warning'}>{v === 'Absent' ? 'Leave' : String(v)}</Badge> },
+    ] as Column[]),
     { label: 'Paid Day', key: 'paid_day', align: 'center', render: (v) => <span className="font-bold">{String(v)}</span> },
   ]
   return (
@@ -72,16 +74,15 @@ function DaysModal({ row, month, onClose }: { row: any; month: string; onClose: 
           <div>
             <h2 className="text-lg font-bold text-slate-800">{row.name}: {monthLabel(van, month)}</h2>
             <p className="text-sm text-slate-500">
-              {!van && `Present ${row.present_days}, Leaves ${row.absent_days}, `}Not marked {row.not_marked} · Paid days {row.paid_days} of {row.days_in_month}
-              {van && (row.monthly_target_trips
-                ? ` · Trips ${row.trips} of the monthly target ${row.monthly_target_trips}: paid that share of the monthly salary (at most all of it).`
-                : ` · Trips ${row.trips} of ${row.target_trips}. A present day with fewer than ${row.trips_per_day} approved trips is paid in proportion.`)}
+              {van
+                ? <>Paid days <strong>{row.paid_days}</strong> · Short days <strong>{row.short_days}</strong> · Trips <strong>{row.trips}</strong> of {row.target_trips}{row.monthly_target_trips ? ' (monthly target: paid that share of the monthly salary, at most all of it)' : ''}. Only approved trips are counted; a day with at least one is a paid day.</>
+                : `Present ${row.present_days}, Leaves ${row.absent_days}, Not marked ${row.not_marked} · Paid days ${row.paid_days} of ${row.days_in_month}`}
             </p>
           </div>
           <button onClick={onClose} className="text-slate-400 hover:text-red-500 p-1" title="Close"><X className="w-5 h-5" /></button>
         </div>
-        <DataTable columns={columns} data={row.daily ?? []}
-          footer={(list) => ({ _idx: 'Total', trips: sumOf(list, 'trips'), pending: sumOf(list, 'pending'), halts: sumOf(list, 'halts'), paid_day: Math.round(sumOf(list, 'paid_day') * 100) / 100 })} />
+        <DataTable columns={columns} data={row.daily ?? []} actions={[]}
+          footer={(list) => ({ _idx: 'Total', trips: sumOf(list, 'trips'), halts: sumOf(list, 'halts'), paid_day: sumOf(list, 'paid_day'), status: van ? `${sumOf(list, 'paid_day')} paid · ${list.length - sumOf(list, 'paid_day')} short` : '' })} />
       </GlassCard>
     </FormModal>
   )
@@ -244,13 +245,13 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
       { label: 'Days Present', key: 'present_days', align: 'center', filterable: true, render: count('text-emerald-700') },
       { label: 'Leaves', key: 'absent_days', align: 'center', filterable: true, render: count('text-red-600') },
     ] as Column[]),
-    { label: 'Not Marked', key: 'not_marked', align: 'center', filterable: true, render: count('text-amber-600') },
+    ...(van ? [] : [{ label: 'Not Marked', key: 'not_marked', align: 'center', filterable: true, render: count('text-amber-600') }] as Column[]),
     ...(van ? [
     { label: 'Trips Done / Needed', key: 'trips', align: 'center', render: (v, r: any) => <div>{tripsCell(v, r.target_trips)}{r.monthly_target_trips ? <div className="text-[10px] text-slate-400 whitespace-nowrap">monthly target</div> : null}</div> },
-    { label: 'Short Days', key: 'short_days', align: 'center', filterable: true, render: count('text-red-600') },
     { label: 'Halts', key: 'halts', align: 'center', filterable: true, render: count('text-amber-600') },
     ] as Column[] : []),
-    { label: 'Paid Days', key: 'paid_days', align: 'center', render: (v) => <span className="font-bold text-slate-800">{String(v)}</span> },
+    { label: 'Paid Days', key: 'paid_days', align: 'center', filterable: van, render: (v) => <span className="font-bold text-emerald-700">{String(v)}</span> },
+    ...(van ? [{ label: 'Short Days', key: 'short_days', align: 'center', filterable: true, render: count('text-red-600') }] as Column[] : []),
     { label: 'Salary Earned (₹)', key: 'amount', align: 'right', render: (v) => <span className="font-bold text-slate-800">{rupees(v)}</span> },
     { label: 'Arrears / Bonus (₹)', key: '_arrears', align: 'right', render: amountBox('arrears') },
     { label: 'Advances / Deductions (₹)', key: '_advances', align: 'right', render: amountBox('advances') },
@@ -326,7 +327,7 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-      <PageHeader title={`Monthly Salaries: ${GROUPS[group].label}`} subtitle={van ? 'Van drivers (VD), paid for the pay period (21st to 20th of next month) on attendance and trips' : 'Staff, paid by calendar month on attendance'} />
+      <PageHeader title={`Monthly Salaries: ${GROUPS[group].label}`} subtitle={van ? 'Van drivers (VD), paid for the pay period (21st to 20th of next month) on the days they ran trips' : 'Staff, paid by calendar month on attendance'} />
 
       {changed.length > 0 && (
         <div className="flex items-start gap-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
@@ -350,8 +351,8 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
           </div>
         </div>
         <p className="text-xs text-slate-500 mt-4">
-          Salary Earned = Monthly Salary ÷ {daysInMonth || (van ? 'days in the pay period' : 'days in the month')}{daysInMonth ? ' days' : ''} × Paid Days.{van && ' The pay period runs from the 21st to the 20th, the same as bus drivers.'} Days come from <Link to="/payroll/attendance" className="text-blue-600 underline">Staff Attendance</Link>; leaves and days not marked are not paid.
-          {van && <>{' '}A van driver needs <strong>{perDay} approved trips</strong> for a full day; with fewer, that share of the day is paid. Change the number in <Link to="/mainmasters/duty-rates" className="text-blue-600 underline">Duty Rates</Link>.</>}
+          Salary Earned = Monthly Salary ÷ {daysInMonth || (van ? 'days in the pay period' : 'days in the month')}{daysInMonth ? ' days' : ''} × Paid Days.{van && ' The pay period runs from the 21st to the 20th, the same as bus drivers.'} {!van && <>Days come from <Link to="/payroll/attendance" className="text-blue-600 underline">Staff Attendance</Link>; leaves and days not marked are not paid.</>}
+          {van && <>{' '}A day with at least one approved trip is a <strong>paid day</strong>; every other day is a short day. Attendance is not used for van drivers. Trips are shown against the target of <strong>{perDay} a day</strong> (<Link to="/mainmasters/duty-rates" className="text-blue-600 underline">Duty Rates</Link>).</>}
           {' '}Click a name to see the month day by day.
         </p>
       </GlassCard>
@@ -375,7 +376,7 @@ export default function MonthlySalaryPage({ group }: { group: Group }) {
           <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <AlertTriangle className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
             <div>
-              {pendingTrips > 0 && <div><strong>{pendingTrips} van-driver trip{pendingTrips === 1 ? ' is' : 's are'} not approved yet</strong> and not counted. Approve them before generating, or those days are paid short.</div>}
+              {pendingTrips > 0 && <div><strong>{pendingTrips} van-driver trip{pendingTrips === 1 ? ' is' : 's are'} not approved yet</strong> and not counted. Approve them before generating, or a day with no approved trip is a short day.</div>}
               {unmarkedTrips > 0 && <div><strong>{unmarkedTrips} trip{unmarkedTrips === 1 ? ' was' : 's were'} done on days not marked Present</strong>, so those days are not paid. Check the attendance.</div>}
             </div>
           </div>
