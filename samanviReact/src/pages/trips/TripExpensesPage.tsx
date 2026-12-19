@@ -76,7 +76,7 @@ const noCell = <span className="text-slate-300">—</span>
 // The Payables vouchers (or Already Paid marks) that paid the trip's dues: "V261212051:1450:Name|...".
 const paidRefsCell = (v: unknown) => {
   const list = String(v ?? '').split('|').filter(Boolean).map((x) => { const [no, amount, ...name] = x.split(':'); return { no, amount: num(amount), name: name.join(':') } })
-  if (!list.length) return noCell
+  if (!list.length) return <span className="inline-block whitespace-nowrap rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-700" title="No payment has been made for this trip in Payables yet">Not paid yet</span>
   return (
     <div className="min-w-[12rem] space-y-0.5 text-xs">
       {list.map((x, i) => (

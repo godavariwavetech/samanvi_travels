@@ -261,7 +261,7 @@ export default function AdminApprovalsPage() {
       filterOptions: ['Paid', 'Not paid'].map((o) => ({ label: o, value: o })),
       render: (_v: unknown, r: any) => {
         const list = String(r.paid_refs ?? '').split('|').filter(Boolean).map((x) => { const [no, amount, ...name] = x.split(':'); return { no, amount: Number(amount) || 0, name: name.join(':') } })
-        if (!list.length) return <span className="text-slate-300">—</span>
+        if (!list.length) return <span className="inline-block whitespace-nowrap rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-700" title="No payment has been made for this trip in Payables yet">Not paid yet</span>
         return (
           <div className="min-w-[12rem] space-y-0.5 text-xs">
             {list.map((x, i) => (
